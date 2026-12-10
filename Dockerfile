@@ -38,6 +38,5 @@ server {
 EOF
 
 COPY src/ /var/www/html/
-RUN rm -f /var/www/html/README.txt
 
 EXPOSE 80

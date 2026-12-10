@@ -1,10 +1,10 @@
 Mechazilla 筷子夾火箭 · iPad App 版本
 ====================================
 
-這個資料夾就是完整的網頁 App（PWA）。放到任何 HTTPS 網址上，
+src/ 資料夾就是完整的網頁 App（PWA），只有它會被放上網站。放到任何 HTTPS 網址上，
 iPad 用 Safari 打開後選「加入主畫面」，就會變成全螢幕的 App。
 
-資料夾內容
+src/ 資料夾內容
 - index.html              模擬器本體
 - manifest.webmanifest    App 名稱、圖示、全螢幕設定
 - sw.js                   離線快取（第一次連網開啟後，之後沒網路也能玩）
@@ -32,7 +32,7 @@ iPad 用 Safari 打開後選「加入主畫面」，就會變成全螢幕的 App
 - 更新版本時，重新上傳檔案即可；App 下次連網開啟會自動拿到新版。
 
 廣告接口（目前關閉）
-- 設定在 index.html 最上方的 window.MZ_ADS_CONFIG，預設 provider: 'none'，不會顯示任何廣告。
+- 設定在 src/index.html 最上方的 window.MZ_ADS_CONFIG，預設 provider: 'none'，不會顯示任何廣告。
 - 測試廣告（不連任何廣告商）：網址後面加 ?ads=mock
   · 左下角會出現「📺 廣告測試」面板：可直接按「插頁廣告」「獎勵廣告」立刻看到假廣告，
     也會顯示「再重飛幾次後出現插頁廣告」。
