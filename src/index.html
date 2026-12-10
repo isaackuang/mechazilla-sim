@@ -17,7 +17,7 @@
 /* ===== 廣告設定（目前關閉）=====
    要開啟時：provider 改成 'adsense-h5'，填入 adsenseClient（ca-pub-…），
    確認無誤後把 test 改成 false。Steam 版請永遠保持 'none'。
-   測試：網址加 ?ads=mock 會出現假廣告與左下角測試面板（會記住，?ads=off 關閉）。 */
+   測試：網址加 ?ads=mock 會出現假廣告（只有這次網址有效，重新整理沒帶參數就恢復正常）。 */
 window.MZ_ADS_CONFIG = {
   provider: 'none',            // 'none' | 'mock' | 'adsense-h5'
   adsenseClient: '',           // 例：'ca-pub-1234567890123456'
@@ -1414,7 +1414,7 @@ function hideResult() { $('result').className = ''; }
 // 廣告接口（預設關閉）
 //   設定在頁面最上方的 window.MZ_ADS_CONFIG。provider：
 //     'none'       — 不顯示任何廣告（預設；Steam 版必須用這個）
-//     'mock'       — 假廣告＋左下角測試面板（網址加 ?ads=mock 開啟並記住，?ads=off 關閉）
+//     'mock'       — 假廣告（網址加 ?ads=mock 才開啟，不會記住）
 //     'adsense-h5' — Google AdSense H5 遊戲廣告（Ad Placement API）
 //   廣告時機：
 //     插頁廣告 — 每重飛 interstitialEvery 次，在下一次起飛前播一次（不打斷飛行中的模擬）
@@ -1423,12 +1423,10 @@ function hideResult() { $('result').className = ''; }
 const Ads = (() => {
   const C = Object.assign({ provider: 'none', adsenseClient: '', test: true, interstitialEvery: 3, rewardForSuggest: true }, window.MZ_ADS_CONFIG || {});
   try {
-    const q = new URLSearchParams(location.search).get('ads');
-    if (q === 'mock') localStorage.setItem('mz_ads', 'mock');
-    else if (q === 'off') localStorage.removeItem('mz_ads');
-    if (localStorage.getItem('mz_ads') === 'mock') C.provider = 'mock';
+    localStorage.removeItem('mz_ads');   // 清掉舊版記住的 mock 設定
+    if (new URLSearchParams(location.search).get('ads') === 'mock') C.provider = 'mock';
   } catch (e) {}
-  let ready = false, busy = false, flightsSinceAd = 0, panel = null;
+  let ready = false, busy = false, flightsSinceAd = 0;
   const pauseGame = () => { Ads._wasRunning = running; running = false; };
   const resumeGame = () => { running = Ads._wasRunning; };
 
@@ -1454,40 +1452,15 @@ const Ads = (() => {
       setTimeout(() => { el.remove(); res(); }, ms);
     });
   }
-  // mock 模式的測試面板：直接手動觸發兩種廣告，並顯示距離下一次插頁廣告的重飛次數
-  function mockPanel() {
-    panel = document.createElement('div');
-    panel.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:98;background:rgba(20,10,0,.92);border:1px dashed #ffb02e;border-radius:8px;padding:8px 10px;color:#ffd79a;font:12px system-ui;display:flex;flex-direction:column;gap:6px';
-    panel.innerHTML = `<b style="letter-spacing:.1em">📺 廣告測試（mock）</b>
-      <span id="adCnt"></span>
-      <div style="display:flex;gap:6px;white-space:nowrap">
-        <button class="btn small" id="adTestI">插頁廣告</button>
-        <button class="btn small" id="adTestR">獎勵廣告</button>
-        <button class="btn small" id="adTestOff" title="關閉 mock 模式並重新整理">關閉</button>
-      </div>`;
-    document.body.appendChild(panel);
-    panel.querySelector('#adTestI').onclick = () => { flightsSinceAd = C.interstitialEvery; Ads.interstitial('test-button'); };
-    panel.querySelector('#adTestR').onclick = () => Ads.rewarded('test-button');
-    panel.querySelector('#adTestOff').onclick = () => { try { localStorage.removeItem('mz_ads'); } catch (e) {} location.href = location.pathname; };
-    updPanel();
-  }
-  function updPanel() {
-    if (!panel) return;
-    const left = Math.max(0, C.interstitialEvery - flightsSinceAd);
-    panel.querySelector('#adCnt').textContent = left ? `再重飛 ${left} 次後出現插頁廣告` : '下一次起飛前會出現插頁廣告';
-  }
   if (C.provider === 'adsense-h5') initAdsense();
-  if (C.provider === 'mock') {
-    ready = true;
-    if (document.body) mockPanel(); else addEventListener('DOMContentLoaded', mockPanel);
-  }
+  if (C.provider === 'mock') ready = true;
 
   return {
     config: C,
     get enabled() { return C.provider !== 'none' && ready; },
     get busy() { return busy; },
     // 每完成一次飛行（夾取或失敗）呼叫一次
-    flightDone() { flightsSinceAd++; updPanel(); },
+    flightDone() { flightsSinceAd++; },
     // 插頁廣告：只在兩次飛行之間、依頻率上限呼叫；沒有廣告時立即 resolve
     async interstitial(name) {
       if (!this.enabled || busy || flightsSinceAd < C.interstitialEvery) return;
@@ -1496,7 +1469,7 @@ const Ads = (() => {
         if (C.provider === 'mock') await mockShow('插頁廣告：' + name, 2000);
         else await new Promise((res) => window.adBreak({ type: 'next', name, beforeAd: () => {}, afterAd: () => {}, adBreakDone: () => res() }));
         flightsSinceAd = 0;
-      } finally { busy = false; resumeGame(); updPanel(); }
+      } finally { busy = false; resumeGame(); }
     },
     // 獎勵型廣告：回傳 true 代表可以給獎勵。沒有廣告可播時也回傳 true，不懲罰玩家
     get rewardActive() { return this.enabled && C.rewardForSuggest; },
@@ -1517,7 +1490,7 @@ const Ads = (() => {
         });
         flightsSinceAd = 0;   // 剛看過廣告，不要緊接著再插一則
         return ok;
-      } finally { busy = false; resumeGame(); updPanel(); }
+      } finally { busy = false; resumeGame(); }
     },
   };
 })();
