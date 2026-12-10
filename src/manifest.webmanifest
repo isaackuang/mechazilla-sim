@@ -1,7 +1,7 @@
 {
-  "name": "Mechazilla 筷子夾火箭 · GNC 飛控模擬器",
-  "short_name": "筷子夾火箭",
-  "description": "SpaceX 筷子夾火箭與飛控 PID 調參模擬器",
+  "name": "筷子接火箭 · GNC 飛控模擬器",
+  "short_name": "筷子接火箭",
+  "description": "用大筷子接住返回火箭的飛控 PID 調參模擬器",
   "lang": "zh-Hant",
   "start_url": "./",
   "scope": "./",

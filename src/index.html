@@ -7,12 +7,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="筷子夾火箭">
+<meta name="apple-mobile-web-app-title" content="筷子接火箭">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
-<title>Mechazilla 筷子夾火箭 · GNC 飛控 PID 模擬器</title>
-<meta name="claude:search" content="一個 2.5D 的 SpaceX 筷子夾火箭（Mechazilla Catch）飛控模擬遊戲，用 Three.js 繪製發射塔、機械臂與火箭。玩家調整 PID、點火高度與水平導引增益，觀察示波器上的姿態響應，讓自動駕駛把四種火箭送進筷子。深色科技風介面，附調參教學、飛行診斷與評分。">
+<title>筷子接火箭 · GNC 飛控調參模擬器</title>
+<meta name="claude:search" content="一個 2.5D 的火箭回收飛控模擬遊戲：玩家調整 PID、點火高度與水平導引增益，讓自動駕駛把四種以食物命名的火箭送進筷架塔的大筷子裡。用 Three.js 繪製筷架塔、大筷子與火箭，深色科技風介面，附示波器、調參教學、飛行診斷與評分。">
 <script>
 /* ===== 廣告設定（目前關閉）=====
    要開啟時：provider 改成 'adsense-h5'，填入 adsenseClient（ca-pub-…），
@@ -224,7 +224,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
     <div id="telemetry">
       <h4><span>即時遙測 TELEMETRY</span><span id="tTime">T+0.0s</span></h4>
       <div class="row"><span class="k">高度 Alt（承接銷）</span><span class="v" id="tAlt">—</span></div>
-      <div class="row"><span class="k">距筷子 ΔY</span><span class="v" id="tDy">—</span></div>
+      <div class="row"><span class="k">距大筷子 ΔY</span><span class="v" id="tDy">—</span></div>
       <div class="row"><span class="k">垂直速度 V<sub>y</sub></span><span class="v" id="tVy">—</span></div>
       <div class="row"><span class="k">水平速度 V<sub>x</sub></span><span class="v" id="tVx">—</span></div>
       <div class="row"><span class="k">水平偏移 X</span><span class="v" id="tX">—</span></div>
@@ -244,7 +244,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
   </div>
 
   <aside id="panel">
-    <div class="ptitle"><div class="logo">🚀</div><h1>飛控與 GNC 參數調校面板<small>MECHAZILLA CATCH · CASCADE PID</small></h1></div>
+    <div class="ptitle"><div class="logo">🚀</div><h1>飛控與 GNC 參數調校面板<small>CHOPSTICK CATCH · CASCADE PID</small></h1></div>
 
     <div class="card" id="lvCard"></div>
 
@@ -292,7 +292,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
 </div>
 
 <script>
-/* ===== Mechazilla GNC 物理核心（純 JS，無渲染相依）===== */
+/* ===== 筷子接火箭 GNC 物理核心（純 JS，無渲染相依）===== */
 (function (root) {
   'use strict';
   const G = 9.81, DT = 1 / 60, RHO = 1.225, CATCH_Y = 48, DEG = Math.PI / 180, RAD = 180 / Math.PI;
@@ -308,7 +308,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
     {
       scoreRef: { fuel: [66, 79], trk: [0.3, 5], swing: [1, 12] },
       tip: '先體驗 PID：K_p 決定回正力道、K_d 決定會不會晃。點火高度 130 m 以上就來得及減速。',
-      id: 1, name: '水火箭訓練彈', tag: '新手',
+      id: 1, name: '汽水瓶號', tag: '新手',
       desc: '輕量、高推重比、短箭身、無側風。慣性小、致動器反應快，適合體驗 PID 回正。',
       L: 12, R: 0.55, pinFrac: 0.72, armFrac: 0.45,
       dry: 900, fuel: 450, twr: 3.0, burnFull: 22,
@@ -323,7 +323,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
     {
       scoreRef: { fuel: [35, 74], trk: [2.2, 11], swing: [3.5, 23] },
       tip: '細長箭身轉得慢，K_x 太大會一直要求大角度而左右甩。先把 K_x 降到 0.3～0.6，再加大 K_d。',
-      id: 2, name: '獵鷹細長助推器', tag: '阻尼',
+      id: 2, name: '竹籤號', tag: '阻尼',
       desc: '細長機身、轉動慣量大、彈性延遲高，初始水平偏移大。K_d 不足會出現持續的鐘擺擺盪。',
       L: 40, R: 0.9, pinFrac: 0.8, armFrac: 0.4,
       dry: 25000, fuel: 14000, twr: 2.4, burnFull: 26,
@@ -338,7 +338,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
     {
       scoreRef: { fuel: [50, 76], trk: [2.5, 9], swing: [6, 20] },
       tip: '推重比低要提早點火（約 190 m 以上）；側風力矩會讓藍線偏離黃線，用 K_i 拉回來。',
-      id: 3, name: '超重型助推器', tag: '抗風',
+      id: 3, name: '鐵鍋號', tag: '抗風',
       desc: '質量極重、推重比低、慣性大，並有持續側風力矩干擾。需要 K_i 消除穩態誤差並提早點火。',
       L: 34, R: 2.3, pinFrac: 0.82, armFrac: 0.46,
       dry: 180000, fuel: 120000, twr: 2.1, burnFull: 32,
@@ -353,8 +353,8 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
     {
       scoreRef: { fuel: [45, 80], trk: [2, 10], swing: [10, 23] },
       tip: '點火後先翻轉才減速，所以要預留高度（約 170 m 以上）。翻轉會過衝，K_d 偏大可以收得更乾淨。',
-      id: 4, name: '星艦翻轉著陸', tag: 'Belly-Flop',
-      desc: '以 85° 肚皮朝下的姿態下落，點火後執行 Flip Maneuver（神龍擺尾）甩正，再平移進筷子。',
+      id: 4, name: '煎餅號', tag: 'Belly-Flop',
+      desc: '以 85° 肚皮朝下的姿態下落，點火後像煎餅一樣翻面（Flip Maneuver）甩正，再平移進大筷子。',
       L: 30, R: 2.2, pinFrac: 0.72, armFrac: 0.4,
       dry: 22000, fuel: 10000, twr: 2.7, burnFull: 26,
       cdEnd: 0.8, cdSide: 2.0, iFac: 1.0, lag: 0.1, slew: 70,
@@ -372,7 +372,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
     return {
       Fmax: lv.twr * G * m0,
       mdot: lv.fuel / lv.burnFull,
-      armX: lv.R + 0.6 + 8.5 * Math.tan(0.6), // 張開時機械臂與火箭平面交點的 |x|
+      armX: lv.R + 0.6 + 8.5 * Math.tan(0.6), // 張開時大筷子與火箭平面交點的 |x|
     };
   }
 
@@ -408,7 +408,7 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
   }
 
   function failReasonAtWindow(s) {
-    if (Math.abs(s.vy) >= CATCH.vy) return ['下降速度過快', `抵達筷子時 Vy = ${s.vy.toFixed(1)} m/s。請提高點火高度，讓減速曲線有足夠距離。`];
+    if (Math.abs(s.vy) >= CATCH.vy) return ['下降速度過快', `抵達大筷子時 Vy = ${s.vy.toFixed(1)} m/s。請提高點火高度，讓減速曲線有足夠距離。`];
     if (Math.abs(s.th) * RAD >= CATCH.th) return ['姿態未對正', `抵達時傾角 ${(s.th * RAD).toFixed(1)}°。請提高 K_d 抑制擺盪，或增加 K_i 消除穩態誤差。`];
     return ['水平偏移過大', `X = ${s.x.toFixed(1)} m、Vx = ${s.vx.toFixed(1)} m/s。請調整 K_x 導引增益或提早點火。`];
   }
@@ -542,9 +542,9 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
       finish(s, true, '成功夾取', '');
       return;
     }
-    // 撞上機械臂 / 發射塔
+    // 撞上大筷子 / 筷架塔
     if (Math.abs(dy2) < 2.0 && Math.abs(ax2 - s.armX) < lv.R + 0.7) {
-      finish(s, false, '撞毀發射塔機械臂', `在 X = ${s.x.toFixed(1)} m 處撞上張開的筷子。水平導引需更早收斂到塔中心。`);
+      finish(s, false, '撞毀筷架塔大筷子', `在 X = ${s.x.toFixed(1)} m 處撞上張開的大筷子。水平導引需更早收斂到塔中心。`);
       return;
     }
     // 錯過夾取窗口
@@ -625,11 +625,11 @@ input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-ra
     const rms = s.trkN ? Math.sqrt(s.trkSum / s.trkN) : 0;
     const mean = dg.fN ? dg.fSum / dg.fN : 0;
     if (!s.lit) out.push({ k: 'ign', t: '引擎始終沒有點火。' });
-    const speedFail = s.result && !s.result.ok && /速度|機械臂/.test(s.result.reason) && dg.sat > 0.5;
+    const speedFail = s.result && !s.result.ok && /速度|大筷子/.test(s.result.reason) && dg.sat > 0.5;
     const hardLanding = s.result && s.result.ok && Math.abs(s.vy) > 2.0 && dg.sat > 0.5;
     if (speedFail || hardLanding) {
       out.push({ k: 'sat', t: speedFail
-        ? `點火後引擎全開 ${dg.sat.toFixed(1)} s，抵達筷子時仍有 ${Math.abs(s.vy).toFixed(1)} m/s 的下降速度 → 點火偏晚，煞車距離不夠。`
+        ? `點火後引擎全開 ${dg.sat.toFixed(1)} s，抵達大筷子時仍有 ${Math.abs(s.vy).toFixed(1)} m/s 的下降速度 → 點火偏晚，煞車距離不夠。`
         : `引擎全開 ${dg.sat.toFixed(1)} s 才勉強煞住，夾取時下降速度 ${Math.abs(s.vy).toFixed(2)} m/s 偏快（目標 1.5）→ 點火稍晚。` });
     } else if (dg.sat > 1.2 && s.result && s.result.ok && p) {
       // 有追上曲線：這是省燃料的點火時機，算出離極限還有多少高度
@@ -920,7 +920,7 @@ scene.add(ignLine);
 const ignLbl = makeLabel('點火高度 150 m', '#ffb02e', 4.5); scene.add(ignLbl);
 
 // ======================================================================
-// 發射塔 + Mechazilla 筷子
+// 筷架塔 + 大筷子
 // ======================================================================
 const tower = new THREE.Group(); scene.add(tower);
 const armL = new THREE.Group(), armR = new THREE.Group();
@@ -951,7 +951,7 @@ let armAngle = ARM_OPEN;
   // 夾臂滑座
   const car = new THREE.Mesh(new THREE.BoxGeometry(10, 4.5, 2.6), new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.7, roughness: 0.5 }));
   car.position.set(0, 47.2, W + 1.4); car.castShadow = true; g.add(car);
-  // 機械臂
+  // 大筷子
   const armMat = new THREE.MeshStandardMaterial({ color: 0x6a717c, metalness: 0.75, roughness: 0.4 });
   const railMat = new THREE.MeshStandardMaterial({ color: 0xffc23d, metalness: 0.3, roughness: 0.5, emissive: 0x3a2600 });
   for (const [arm, side] of [[armL, -1], [armR, 1]]) {
@@ -1380,7 +1380,7 @@ function showResult(ok) {
     const sc = S.score(state, lv);
     r.className = 'show ok';
     r.innerHTML = `<div class="grade">${sc.grade}</div><h2>🎯 夾取成功！</h2>
-      <div class="reason">Mechazilla 已鎖定${lv.name}　評分 ${sc.pts}</div>
+      <div class="reason">大筷子已夾住${lv.name}　評分 ${sc.pts}</div>
       <div class="hint">飛行時間 ${sc.t.toFixed(1)} s，夾取時傾角 ${sc.th.toFixed(1)}°、V<sub>x</sub> ${sc.vx.toFixed(2)} m/s。各項依本關可達到的最佳表現換算分數。</div>
       <div class="sbreak">${sc.parts.map(p => `<div class="sb"><span class="sk">${p.k}</span><span class="sv">${p.v}</span>
         <span class="sbar"><i style="width:${(p.pts / p.max * 100).toFixed(0)}%"></i></span><b>${p.pts.toFixed(1)}<small>/${p.max}</small></b></div>`).join('')}
@@ -1585,7 +1585,7 @@ function buildTutorial() {
   const el = document.createElement('div'); el.id = 'tut';
   el.innerHTML = `<div class="tbox">
     <button class="tclose" id="tutClose">✕</button>
-    <h2>📘 調參教學：如何讓筷子穩穩夾住火箭</h2>
+    <h2>📘 調參教學：如何讓大筷子穩穩夾住火箭</h2>
     <p class="lead">火箭全程由 <b>GNC 自動駕駛</b>飛行，你不直接操縱它。你的工作是調整自動駕駛的參數：參數好，它飛得又穩又省；參數差，它會晃、會浪費燃料，甚至失控解體。</p>
 
     <h3>① 三層自動控制</h3>
@@ -1601,7 +1601,7 @@ function buildTutorial() {
       <tr><td>K<sub>p</sub> 比例</td><td>藍線慢吞吞跟不上黃線</td><td>衝過頭（超調）、噴嘴常打到 ±18° 極限</td></tr>
       <tr><td>K<sub>i</sub> 積分</td><td>有側風時藍線一直偏在黃線旁邊（穩態誤差）</td><td>慢慢來回漂移（積分飽和）</td></tr>
       <tr><td>K<sub>d</sub> 微分</td><td>左右鐘擺擺盪，嚴重時發散解體</td><td>反應遲鈍，追蹤誤差變大</td></tr>
-      <tr><td>點火高度</td><td>煞不住：下降速度過快、撞機械臂</td><td>空中低油門等待，浪費燃料</td></tr>
+      <tr><td>點火高度</td><td>煞不住：下降速度過快、撞上大筷子</td><td>空中低油門等待，浪費燃料</td></tr>
       <tr><td>K<sub>x</sub> 導引</td><td>對不準塔中心</td><td>要求大傾角，箭身甩來甩去</td></tr>
     </table>
 
@@ -1647,7 +1647,7 @@ function handleEvents() {
     else if (ev === 'caught') {
       Ads.flightDone();
       catchAnim = { t: 0, x0: state.x, y0: state.y, th0: state.th };
-      showBanner('🦾 MECHAZILLA 夾取！', '#3dffa2');
+      showBanner('🥢 大筷子夾到了！', '#3dffa2');
       setTimeout(() => showResult(true), 1100);
     } else if (ev === 'fail') {
       Ads.flightDone();
