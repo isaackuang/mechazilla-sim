@@ -1,0 +1,1899 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#070b14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="筷子夾火箭">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<title>Mechazilla 筷子夾火箭 · GNC 飛控 PID 模擬器</title>
+<meta name="claude:search" content="一個 2.5D 的 SpaceX 筷子夾火箭（Mechazilla Catch）飛控模擬遊戲，用 Three.js 繪製發射塔、機械臂與火箭。玩家調整 PID、點火高度與水平導引增益，觀察示波器上的姿態響應，讓自動駕駛把四種火箭送進筷子。深色科技風介面，附調參教學、飛行診斷與評分。">
+<script>
+/* ===== 廣告設定（目前關閉）=====
+   要開啟時：provider 改成 'adsense-h5'，填入 adsenseClient（ca-pub-…），
+   確認無誤後把 test 改成 false。Steam 版請永遠保持 'none'。 */
+window.MZ_ADS_CONFIG = {
+  provider: 'none',            // 'none' | 'mock' | 'adsense-h5'
+  adsenseClient: '',           // 例：'ca-pub-1234567890123456'
+  test: true,                  // AdSense 測試模式（data-adbreak-test="on"）
+  interstitialEvery: 3,        // 每完成幾次飛行，才在下一次開始前嘗試插頁廣告
+  rewardForFullAdvice: false,  // true：看獎勵廣告才解鎖「完整建議」
+};
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+:root{
+  --bg:#070b14; --panel:#0b1220; --panel2:#0f1a2e; --line:#1d2c47; --line2:#28406a;
+  --txt:#d6e2f5; --dim:#7f93b5; --accent:#3ad1ff; --accent2:#ffb02e; --ok:#3dffa2; --bad:#ff4d6a;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--txt);overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%;font-family:"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;overflow:hidden}
+#app{display:flex;height:100vh;height:100dvh;width:100vw}
+#view{position:relative;flex:1;min-width:0;overflow:hidden;cursor:grab}
+#view:active{cursor:grabbing}
+#view canvas.gl{display:block;width:100%;height:100%;touch-action:none;-webkit-user-select:none;user-select:none}
+#panel{width:340px;flex:0 0 340px;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;background:linear-gradient(180deg,#0b1220 0%,#080e1a 100%);border-left:1px solid var(--line);padding:14px 14px 24px;scrollbar-width:thin;scrollbar-color:#24385c transparent}
+
+/* ---------- 關卡分頁 ---------- */
+#tabs{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:6px;z-index:5;background:rgba(6,12,24,.72);border:1px solid var(--line2);border-radius:12px;padding:5px;backdrop-filter:blur(6px)}
+#tabs button{all:unset;cursor:pointer;padding:7px 12px;border-radius:8px;font-size:12.5px;color:var(--dim);white-space:nowrap;transition:.15s}
+#tabs button b{display:block;font-size:10px;letter-spacing:.12em;color:#5d7499;font-weight:600}
+#tabs button:hover{color:var(--txt);background:rgba(58,209,255,.08)}
+#tabs button.on{background:linear-gradient(180deg,rgba(58,209,255,.22),rgba(58,209,255,.08));color:#fff;box-shadow:inset 0 0 0 1px rgba(58,209,255,.5)}
+#tabs button.on b{color:var(--accent)}
+
+/* ---------- 遙測 HUD ---------- */
+#telemetry{position:absolute;top:12px;left:12px;z-index:4;background:rgba(6,12,24,.74);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;min-width:230px;font-family:var(--mono);font-size:12px;backdrop-filter:blur(6px)}
+#telemetry h4{font-family:inherit;font-size:10.5px;letter-spacing:.18em;color:var(--accent);margin-bottom:6px;display:flex;justify-content:space-between;gap:12px}
+#telemetry .row{display:flex;justify-content:space-between;gap:14px;line-height:1.62}
+#telemetry .k{color:var(--dim)}
+#telemetry .v{color:#fff;font-weight:600;font-variant-numeric:tabular-nums}
+#telemetry .v.warn{color:var(--accent2)} #telemetry .v.bad{color:var(--bad)} #telemetry .v.good{color:var(--ok)}
+#phaseTag{display:inline-block;margin-top:6px;padding:3px 8px;border-radius:6px;background:rgba(255,176,46,.12);color:var(--accent2);font-size:11.5px;border:1px solid rgba(255,176,46,.35);width:100%;text-align:center}
+.fuelbar{height:4px;background:#13203a;border-radius:3px;margin:3px 0 2px;overflow:hidden}
+.fuelbar i{display:block;height:100%;background:linear-gradient(90deg,#ff4d6a,#ffb02e 30%,#3dffa2 60%);width:100%}
+
+/* ---------- 示波器 ---------- */
+#scopeWrap{position:absolute;left:12px;bottom:12px;z-index:4;background:rgba(6,12,24,.78);border:1px solid var(--line2);border-radius:10px;padding:8px 10px 6px;backdrop-filter:blur(6px)}
+#scopeWrap .hd{display:flex;justify-content:space-between;font-size:11px;font-family:var(--mono);color:var(--dim);margin-bottom:4px;gap:16px}
+#scopeWrap .hd b{color:var(--accent);letter-spacing:.12em;font-weight:600}
+.lg{display:inline-flex;align-items:center;gap:4px;margin-left:10px}
+.lg i{display:inline-block;width:14px;height:3px;border-radius:2px}
+#scope{display:block;width:420px;height:150px}
+
+/* ---------- 中央提示 / 結果 ---------- */
+#banner{position:absolute;top:84px;left:50%;transform:translateX(-50%);z-index:6;padding:8px 18px;border-radius:8px;background:rgba(255,176,46,.14);border:1px solid rgba(255,176,46,.5);color:#ffd48a;font-size:14px;letter-spacing:.06em;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+#banner.show{opacity:1}
+#idleHint{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);z-index:4;font-size:13px;color:var(--dim);background:rgba(6,12,24,.7);padding:8px 16px;border-radius:20px;border:1px solid var(--line2);pointer-events:none}
+#idleHint kbd{font-family:var(--mono);background:#14233d;border:1px solid #2a4168;border-radius:4px;padding:0 5px;color:#fff}
+#result{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) scale(.96);z-index:8;width:min(520px,92%);max-height:90%;overflow-y:auto;scrollbar-width:thin;background:rgba(8,14,27,.93);border-radius:14px;padding:20px 22px;border:1px solid var(--line2);box-shadow:0 20px 60px rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:.25s}
+#result.show{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+#result.ok{border-color:rgba(61,255,162,.55);box-shadow:0 0 0 1px rgba(61,255,162,.15),0 20px 60px rgba(0,0,0,.6),0 0 60px rgba(61,255,162,.12)}
+#result.bad{border-color:rgba(255,77,106,.55);box-shadow:0 0 0 1px rgba(255,77,106,.15),0 20px 60px rgba(0,0,0,.6),0 0 60px rgba(255,77,106,.12)}
+#result h2{font-size:21px;margin-bottom:4px}
+#result.ok h2{color:var(--ok)} #result.bad h2{color:var(--bad)}
+#result .reason{font-size:15px;color:#fff;margin-bottom:6px}
+#result .hint{font-size:12.5px;color:var(--dim);line-height:1.6;margin-bottom:12px}
+#result .stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+#result .stat{background:#0e1830;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+#result .stat span{display:block;font-size:11px;color:var(--dim)}
+#result .stat b{font-family:var(--mono);font-size:16px;color:#fff}
+#result .grade{float:right;font-family:var(--mono);font-size:40px;line-height:1;font-weight:800;color:var(--ok);text-shadow:0 0 20px rgba(61,255,162,.5)}
+#result .acts{display:flex;gap:8px}
+#result .sbreak{background:#0c1528;border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:12px}
+#result .sb{display:grid;grid-template-columns:1fr auto 70px 62px;align-items:center;gap:8px;font-size:12px;line-height:1.9}
+#result .sb .sk{color:var(--dim)} #result .sb .sv{font-family:var(--mono);color:var(--txt);font-size:11.5px}
+#result .sb .sbar{height:5px;background:#16233d;border-radius:3px;overflow:hidden} #result .sb .sbar i{display:block;height:100%;background:linear-gradient(90deg,#3ad1ff,#3dffa2)}
+#result .sb b{font-family:var(--mono);text-align:right;color:#fff} #result .sb b small{color:var(--dim);font-weight:400}
+#result .sb.tot{border-top:1px solid var(--line);margin-top:4px;padding-top:4px} #result .sb.tot .sk{color:#fff;font-weight:700} #result .sb.tot b{color:var(--ok);font-size:14px}
+
+/* ---------- 面板 ---------- */
+.ptitle{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.ptitle .logo{width:34px;height:34px;border-radius:8px;background:radial-gradient(circle at 30% 30%,#3ad1ff,#0b3b66);display:grid;place-items:center;font-size:18px;box-shadow:0 0 18px rgba(58,209,255,.35)}
+.ptitle h1{font-size:15.5px;line-height:1.25}
+.ptitle h1 small{display:block;font-size:10.5px;color:var(--dim);letter-spacing:.14em;font-weight:500;font-family:var(--mono)}
+.card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-bottom:10px}
+.card h3{font-size:11px;letter-spacing:.16em;color:var(--accent);margin-bottom:8px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.card h3 em{font-style:normal;color:var(--dim);letter-spacing:0;font-weight:400}
+.lvname{font-size:15px;font-weight:700;margin-bottom:3px}
+.lvname .tag{font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:10px;background:rgba(255,176,46,.14);color:var(--accent2);margin-left:6px;vertical-align:2px}
+.lvdesc{font-size:12px;color:var(--dim);line-height:1.6;margin-bottom:8px}
+.specs{display:grid;grid-template-columns:1fr 1fr;gap:4px 22px;font-size:11.5px;font-family:var(--mono)}
+.specs div{display:flex;justify-content:space-between;color:var(--dim)} .specs b{color:var(--txt);font-weight:600}
+.sl{margin-bottom:11px}
+.sl .top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}
+.sl label{font-size:12.5px;color:var(--txt)}
+.sl label sub{font-size:9.5px}
+.sl .val{font-family:var(--mono);font-size:13px;color:var(--accent);font-weight:700;min-width:58px;text-align:right}
+.sl .d{font-size:10.5px;color:#5f7397;margin-top:1px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:3px;background:linear-gradient(90deg,var(--accent) var(--p,50%),#1b2a46 var(--p,50%))}
+input[type=range]::-moz-range-track{height:4px;border-radius:3px;background:#1b2a46}
+input[type=range]::-moz-range-progress{height:4px;border-radius:3px;background:var(--accent)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;margin-top:-5px;box-shadow:0 0 0 3px rgba(58,209,255,.35)}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-radius:50%;background:#fff;box-shadow:0 0 0 3px rgba(58,209,255,.35)}
+.btns{display:grid;gap:7px;margin-bottom:10px}
+.btn{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;padding:10px 12px;border-radius:9px;font-size:13.5px;font-weight:600;border:1px solid var(--line2);background:#111d34;color:var(--txt);transition:.15s}
+.btn:hover{background:#16264a;border-color:#3a5a90}
+.btn.primary{background:linear-gradient(180deg,#25b8ec,#147fb5);border-color:#3ad1ff;color:#fff;box-shadow:0 4px 18px rgba(58,209,255,.28)}
+.btn.primary:hover{filter:brightness(1.1)}
+.btn.warn{border-color:rgba(255,77,106,.5);color:#ff9aab;background:rgba(255,77,106,.08)}
+.btn.warn:hover{background:rgba(255,77,106,.16)}
+.btn.small{padding:6px 10px;font-size:12px;flex:1}
+.row2{display:flex;gap:7px}
+.seg{display:flex;gap:4px}
+.seg button{all:unset;cursor:pointer;flex:1;text-align:center;font-size:11.5px;padding:5px 0;border-radius:6px;border:1px solid var(--line2);color:var(--dim);font-family:var(--mono)}
+.seg button.on{color:#fff;background:rgba(58,209,255,.16);border-color:rgba(58,209,255,.6)}
+.meter{margin-bottom:8px}
+.meter .mt{display:flex;justify-content:space-between;font-size:11.5px;color:var(--dim);margin-bottom:3px}
+.meter .mt b{font-family:var(--mono);color:#fff}
+.bar{position:relative;height:8px;border-radius:4px;background:#13203a;overflow:hidden}
+.bar i{position:absolute;top:0;bottom:0;left:0;background:linear-gradient(90deg,#ffb02e,#ff6a2e);border-radius:4px}
+.bar.center::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:1px;background:#4b6290}
+.bar.center i{background:var(--accent)}
+.derived{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:11.5px}
+.derived div{background:#0c1528;border:1px solid var(--line);border-radius:7px;padding:6px 8px;color:var(--dim)}
+.derived b{display:block;font-family:var(--mono);color:#fff;font-size:13px}
+.derived .full{grid-column:1/-1}
+.okc{color:var(--ok)!important} .badc{color:var(--bad)!important} .warnc{color:var(--accent2)!important}
+.foot{font-size:10.5px;color:#4f6386;line-height:1.6;margin-top:6px}
+.foot kbd{font-family:var(--mono);background:#14233d;border:1px solid #2a4168;border-radius:4px;padding:0 4px;color:#cfe}
+#toast{position:absolute;right:14px;bottom:14px;z-index:7;background:rgba(10,20,38,.9);border:1px solid var(--line2);padding:8px 14px;border-radius:8px;font-size:12.5px;opacity:0;transition:.3s;pointer-events:none}
+#toast.show{opacity:1}
+
+.lvtip{font-size:11.8px;line-height:1.6;color:#ffd48a;background:rgba(255,176,46,.08);border:1px solid rgba(255,176,46,.25);border-radius:7px;padding:6px 8px;margin-bottom:8px}
+#result .adv{background:#0b1326;border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin-bottom:12px}
+#result .adv h4{font-size:12.5px;color:var(--accent);margin:2px 0 6px;display:flex;justify-content:space-between;align-items:baseline}
+#result .adv h4 em{font-style:normal;font-size:10.5px;color:var(--dim);font-weight:400}
+#result .adv ul{padding-left:16px;margin-bottom:8px} #result .adv li{font-size:12px;color:var(--txt);line-height:1.6;margin-bottom:2px}
+#result .tip{background:#0f1b33;border:1px solid #22385d;border-radius:8px;padding:8px 9px;margin-bottom:7px}
+#result .tchips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:5px}
+#result .chip{font-family:var(--mono);font-size:11.5px;background:#16264a;border:1px solid #2c4a7c;border-radius:5px;padding:1px 7px;color:var(--txt)}
+#result .chip s{color:#6b7fa3} #result .chip b{color:var(--accent)}
+#result .twhy{font-size:12px;color:#b8c7e0;line-height:1.6}
+#result .tfoot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:var(--dim);gap:8px}
+#result .tfoot .btn{flex:none;padding:5px 12px}
+#result .advbtns{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:4px 0 8px;padding-top:8px;border-top:1px dashed #22385d}
+#result .advq{font-size:12px;color:var(--dim)}
+#result .advbtns .btn{flex:none;padding:5px 12px}
+#result .advfoot{font-size:11.5px;color:var(--dim);margin-top:4px} #result .advfoot a{color:var(--accent)}
+#tut{position:absolute;inset:0;z-index:20;background:rgba(3,6,12,.72);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:20px}
+#tut.show{display:flex}
+#tut .tbox{position:relative;width:min(760px,100%);max-height:100%;overflow-y:auto;background:#0a1222;border:1px solid var(--line2);border-radius:14px;padding:22px 26px;box-shadow:0 20px 70px rgba(0,0,0,.7);scrollbar-width:thin}
+#tut h2{font-size:19px;margin-bottom:8px;padding-right:30px}
+#tut h3{font-size:14px;color:var(--accent);margin:16px 0 8px}
+#tut p,#tut li{font-size:13px;line-height:1.75;color:#c6d3ea}
+#tut .lead{color:#e3ecfa}
+#tut .note{font-size:12.5px;color:#9fb0cf}
+#tut ol{padding-left:20px} #tut li{margin-bottom:3px}
+#tut .tclose{all:unset;cursor:pointer;position:absolute;top:14px;right:16px;font-size:16px;color:var(--dim);width:28px;height:28px;text-align:center;line-height:28px;border-radius:6px}
+#tut .tclose:hover{background:#16264a;color:#fff}
+#tut .layers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#tut .layers div{background:#0f1a2e;border:1px solid var(--line);border-radius:9px;padding:9px 10px}
+#tut .layers b{display:block;color:#fff;font-size:13px;margin-bottom:3px}
+#tut .layers span{font-size:12px;color:var(--dim);line-height:1.6} #tut .layers i{font-style:normal;color:var(--accent2)}
+#tut table{width:100%;border-collapse:collapse;font-size:12.5px}
+#tut th,#tut td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;color:#c6d3ea}
+#tut th{color:var(--dim);font-weight:600} #tut td:first-child{color:#fff;white-space:nowrap;font-weight:600}
+#tut .figs{display:flex;gap:10px;flex-wrap:wrap;justify-content:space-between}
+#tut figure{margin:0;text-align:center} #tut figcaption{font-size:11.5px;margin-top:3px}
+@media (max-width:700px){#tut .layers{grid-template-columns:1fr}}
+
+@media (pointer:coarse){
+  input[type=range]{height:34px}
+  input[type=range]::-webkit-slider-thumb{width:26px;height:26px;margin-top:-11px}
+  input[type=range]::-moz-range-thumb{width:26px;height:26px}
+  .btn{padding:13px 12px} .btn.small{padding:10px 10px}
+  .seg button{padding:9px 0}
+  #tabs button{padding:9px 13px}
+  #result .tfoot .btn,#result .advbtns .btn{padding:9px 14px}
+}
+#app{padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+#panel{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+#scopeWrap{bottom:calc(12px + env(safe-area-inset-bottom))}
+@media (min-width: 901px) and (max-width: 1280px){
+  #tabs{left:auto;right:12px;transform:none;gap:3px;padding:4px}
+  #tabs button{padding:6px 9px;font-size:12px}
+  #tabs button b{font-size:9.5px}
+  #idleHint{top:76px;bottom:auto;left:auto;right:12px;transform:none;max-width:min(380px,calc(100% - 280px));border-radius:12px;line-height:1.6}
+  #banner{top:auto;bottom:190px}
+}
+@media (max-width: 900px){
+  #app{flex-direction:column;height:auto;min-height:100vh}
+  html,body{overflow:auto}
+  #view{height:64vh;flex:none}
+  #panel{width:100%;flex:none;height:auto;border-left:none;border-top:1px solid var(--line)}
+  #scope{width:300px;height:110px}
+  #tabs{top:auto;bottom:calc(150px + env(safe-area-inset-bottom));flex-wrap:wrap;justify-content:center;max-width:94%;width:max-content}
+  #idleHint{top:12px;bottom:auto;left:auto;right:12px;transform:none;max-width:46%;border-radius:12px;line-height:1.6}
+  #telemetry{font-size:10.5px;min-width:180px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="view">
+    <div id="tabs"></div>
+    <div id="telemetry">
+      <h4><span>即時遙測 TELEMETRY</span><span id="tTime">T+0.0s</span></h4>
+      <div class="row"><span class="k">高度 Alt（承接銷）</span><span class="v" id="tAlt">—</span></div>
+      <div class="row"><span class="k">距筷子 ΔY</span><span class="v" id="tDy">—</span></div>
+      <div class="row"><span class="k">垂直速度 V<sub>y</sub></span><span class="v" id="tVy">—</span></div>
+      <div class="row"><span class="k">水平速度 V<sub>x</sub></span><span class="v" id="tVx">—</span></div>
+      <div class="row"><span class="k">水平偏移 X</span><span class="v" id="tX">—</span></div>
+      <div class="row"><span class="k">機身傾角 θ</span><span class="v" id="tTh">—</span></div>
+      <div class="row"><span class="k">剩餘燃料</span><span class="v" id="tFuel">—</span></div>
+      <div class="fuelbar"><i id="tFuelBar"></i></div>
+      <div id="phaseTag">待命</div>
+    </div>
+    <div id="scopeWrap">
+      <div class="hd"><b>姿態示波器 θ(t)</b><span><span class="lg"><i style="background:#ffd23f"></i>GNC 目標傾角</span><span class="lg"><i style="background:#3aa8ff"></i>實際傾角</span></span></div>
+      <canvas id="scope"></canvas>
+    </div>
+    <div id="banner"></div>
+    <div id="idleHint">調整飛控參數後按 <kbd>開始模擬</kbd> 或 <kbd>Space</kbd>｜滾輪縮放、拖曳旋轉視角</div>
+    <div id="result"></div>
+    <div id="toast"></div>
+  </div>
+
+  <aside id="panel">
+    <div class="ptitle"><div class="logo">🚀</div><h1>飛控與 GNC 參數調校面板<small>MECHAZILLA CATCH · CASCADE PID</small></h1></div>
+
+    <div class="card" id="lvCard"></div>
+
+    <div class="btns">
+      <button class="btn primary" id="bStart">▶ 開始模擬 / 重試</button>
+      <div class="row2">
+        <button class="btn small" id="bSuggest">✓ 載入建議調參</button>
+        <button class="btn small warn" id="bChaos">⚠ 失控震盪測試</button>
+      </div>
+      <button class="btn small" id="bTut" style="flex:none">📘 調參教學與建議</button>
+    </div>
+
+    <div class="card">
+      <h3>飛控參數 <em>拉桿即時生效</em></h3>
+      <div id="sliders"></div>
+    </div>
+
+    <div class="card">
+      <h3>閉迴路分析 <em>內環姿態</em></h3>
+      <div class="derived">
+        <div>自然頻率 ω<sub>n</sub><b id="dWn">—</b></div>
+        <div>阻尼比 ζ<b id="dZeta">—</b></div>
+        <div>速度阻尼 K<sub>vx</sub>（自動）<b id="dKvx">—</b></div>
+        <div>致動器延遲 τ<b id="dTau">—</b></div>
+        <div class="full">穩定判據 K<sub>d</sub> &gt; τ·K<sub>p</sub><b id="dStab">—</b></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>GNC 即時輸出</h3>
+      <div class="meter"><div class="mt"><span>主引擎節流閥 Throttle</span><b id="mThr">0%</b></div><div class="bar"><i id="mThrBar" style="width:0"></i></div></div>
+      <div class="meter"><div class="mt"><span>TVC 噴嘴偏轉 δ（±18°）</span><b id="mDel">0.0°</b></div><div class="bar center"><i id="mDelBar"></i></div></div>
+      <div class="meter"><div class="mt"><span>栅格翼 / 襟翼 力矩</span><b id="mFin">0.00</b></div><div class="bar center"><i id="mFinBar"></i></div></div>
+      <div class="meter"><div class="mt"><span>煞車曲線 V<sub>ref</sub> vs V<sub>y</sub></span><b id="mVref">—</b></div></div>
+      <div class="meter" style="margin-bottom:0"><div class="mt"><span>模擬速度</span></div>
+        <div class="seg" id="speedSeg"><button data-s="0.25">0.25×</button><button data-s="0.5">0.5×</button><button data-s="1" class="on">1×</button><button data-s="2">2×</button></div></div>
+    </div>
+
+    <div class="foot">
+      夾取條件：|x| &lt; 2.2 m、|y − 48| &lt; 2.5 m、|V<sub>y</sub>| &lt; 2.5 m/s、|V<sub>x</sub>| &lt; 1.2 m/s、|θ| &lt; 6°。<br>
+      快捷鍵：<kbd>Space</kbd> 開始/重試　<kbd>1</kbd>–<kbd>4</kbd> 切換關卡　<kbd>C</kbd> 重設視角<br>
+      物理：固定步長 dt = 1/60 s，2D 剛體（x, y, θ）＋隨燃料變化的質量與轉動慣量。
+    </div>
+  </aside>
+</div>
+
+<script>
+/* ===== Mechazilla GNC 物理核心（純 JS，無渲染相依）===== */
+(function (root) {
+  'use strict';
+  const G = 9.81, DT = 1 / 60, RHO = 1.225, CATCH_Y = 48, DEG = Math.PI / 180, RAD = 180 / Math.PI;
+  const CTRL_C = 0.5;            // PID 輸出 → 角加速度 (rad/s²) 的比例常數
+  const CATCH = { dx: 2.2, dy: 2.5, vy: 2.5, vx: 1.2, th: 6 };
+  const FINAL_ZONE = 35;         // 最終進場區高度
+  const V_TARGET = 1.5;          // 目標著陸速度 (向下)
+  const GIMBAL_MAX = 18 * DEG;
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+  const LEVELS = [
+    {
+      scoreRef: { fuel: [66, 79], trk: [0.3, 5], swing: [1, 12] },
+      tip: '先體驗 PID：K_p 決定回正力道、K_d 決定會不會晃。點火高度 130 m 以上就來得及減速。',
+      id: 1, name: '水火箭訓練彈', tag: '新手',
+      desc: '輕量、高推重比、短箭身、無側風。慣性小、致動器反應快，適合體驗 PID 回正。',
+      L: 12, R: 0.55, pinFrac: 0.72, armFrac: 0.45,
+      dry: 900, fuel: 450, twr: 3.0, burnFull: 22,
+      cdEnd: 0.8, cdSide: 1.0, iFac: 1.0, lag: 0.06, slew: 120,
+      aeroK: 0.15, aeroDamp: 0.08, windAccel: 0, windTorque: 0,
+      thetaMax: 16, finAuth: 0.5, refRate: 30, aRefK: 0.65, kv: 1.6, minThr: 0.12,
+      flip: false,
+      start: { x: -14, y: 240, vx: 2, vy: -22, th: 4 },
+      suggest: { kp: 7, ki: 0.4, kd: 4.5, ign: 150, kx: 1.0 },
+      chaos: { kp: 18, ki: 0, kd: 0.5, ign: 125, kx: 2.5 },
+    },
+    {
+      scoreRef: { fuel: [35, 74], trk: [2.2, 11], swing: [3.5, 23] },
+      tip: '細長箭身轉得慢，K_x 太大會一直要求大角度而左右甩。先把 K_x 降到 0.3～0.6，再加大 K_d。',
+      id: 2, name: '獵鷹細長助推器', tag: '阻尼',
+      desc: '細長機身、轉動慣量大、彈性延遲高，初始水平偏移大。K_d 不足會出現持續的鐘擺擺盪。',
+      L: 40, R: 0.9, pinFrac: 0.8, armFrac: 0.4,
+      dry: 25000, fuel: 14000, twr: 2.4, burnFull: 26,
+      cdEnd: 0.8, cdSide: 1.0, iFac: 1.35, lag: 0.14, slew: 60,
+      aeroK: 0.25, aeroDamp: 0.03, windAccel: 0, windTorque: 0,
+      thetaMax: 15, finAuth: 0.25, refRate: 20, aRefK: 0.45, kv: 1.4, minThr: 0.2,
+      flip: false,
+      start: { x: -28, y: 250, vx: 1, vy: -24, th: -6 },
+      suggest: { kp: 8, ki: 0.8, kd: 9, ign: 190, kx: 0.4 },
+      chaos: { kp: 18, ki: 0, kd: 0.5, ign: 155, kx: 2.5 },
+    },
+    {
+      scoreRef: { fuel: [50, 76], trk: [2.5, 9], swing: [6, 20] },
+      tip: '推重比低要提早點火（約 190 m 以上）；側風力矩會讓藍線偏離黃線，用 K_i 拉回來。',
+      id: 3, name: '超重型助推器', tag: '抗風',
+      desc: '質量極重、推重比低、慣性大，並有持續側風力矩干擾。需要 K_i 消除穩態誤差並提早點火。',
+      L: 34, R: 2.3, pinFrac: 0.82, armFrac: 0.46,
+      dry: 180000, fuel: 120000, twr: 2.1, burnFull: 32,
+      cdEnd: 0.8, cdSide: 1.0, iFac: 1.0, lag: 0.12, slew: 50,
+      aeroK: 0.06, aeroDamp: 0.05, windAccel: 0.1, windTorque: 0.05,
+      thetaMax: 13, finAuth: 0.7, refRate: 20, aRefK: 0.45, kv: 1.4, minThr: 0.25,
+      flip: false,
+      start: { x: 22, y: 255, vx: -1.5, vy: -20, th: 3 },
+      suggest: { kp: 10, ki: 0.8, kd: 9, ign: 200, kx: 0.8 },
+      chaos: { kp: 18, ki: 0, kd: 0.5, ign: 175, kx: 2.5 },
+    },
+    {
+      scoreRef: { fuel: [45, 80], trk: [2, 10], swing: [10, 23] },
+      tip: '點火後先翻轉才減速，所以要預留高度（約 170 m 以上）。翻轉會過衝，K_d 偏大可以收得更乾淨。',
+      id: 4, name: '星艦翻轉著陸', tag: 'Belly-Flop',
+      desc: '以 85° 肚皮朝下的姿態下落，點火後執行 Flip Maneuver（神龍擺尾）甩正，再平移進筷子。',
+      L: 30, R: 2.2, pinFrac: 0.72, armFrac: 0.4,
+      dry: 22000, fuel: 10000, twr: 2.7, burnFull: 26,
+      cdEnd: 0.8, cdSide: 2.0, iFac: 1.0, lag: 0.1, slew: 70,
+      aeroK: 0, aeroDamp: 0.15, windAccel: 0, windTorque: 0,
+      thetaMax: 18, finAuth: 0.8, flapAuth: 1.0, refRate: 25, aRefK: 0.5, kv: 1.5, minThr: 0.2,
+      flip: true, bellyAngle: 85, flipRate: 90, flipKdScale: 0.75, flipThr: 0.9,
+      start: { x: -40, y: 320, vx: 1, vy: -32, th: 85 },
+      suggest: { kp: 8, ki: 0.8, kd: 7, ign: 190, kx: 0.4 },
+      chaos: { kp: 18, ki: 0, kd: 0.5, ign: 160, kx: 2.5 },
+    },
+  ];
+
+  function derived(lv) {
+    const m0 = lv.dry + lv.fuel;
+    return {
+      Fmax: lv.twr * G * m0,
+      mdot: lv.fuel / lv.burnFull,
+      armX: lv.R + 0.6 + 8.5 * Math.tan(0.6), // 張開時機械臂與火箭平面交點的 |x|
+    };
+  }
+
+  function vRef(dy, aRef) {
+    const kl = 0.25;
+    if (dy <= 0) return -V_TARGET;
+    if (dy <= FINAL_ZONE) return -(V_TARGET + kl * dy);
+    const v35 = V_TARGET + kl * FINAL_ZONE;
+    return -Math.sqrt(v35 * v35 + 2 * aRef * (dy - FINAL_ZONE));
+  }
+
+  function kvxOf(kx) { return 2.2 * Math.sqrt(kx / (G * 1.2 * DEG)); }
+
+  function createState(lv) {
+    const st = lv.start, d = derived(lv);
+    return {
+      x: st.x, y: st.y, vx: st.vx, vy: st.vy, th: st.th * DEG, om: 0,
+      fuel: lv.fuel, t: 0, lit: false, phase: lv.flip ? 'BELLY' : 'COAST',
+      throttle: 0, delta: 0, finA: 0, integ: 0,
+      thRef: st.th * DEG, thTarget: st.th * DEG,
+      maxSwing: 0, fuelOut: false, done: false, result: null,
+      Fmax: d.Fmax, mdot: d.mdot, armX: d.armX,
+      events: [], ignT: null, vRefNow: 0, alphaCmd: 0, trkSum: 0, trkN: 0,
+      dg: { overFinal: 0, sat: 0, minThr: 0, gim: 0, cross: 0, lastSign: 0, fSum: 0, fN: 0, burn: 0, overshoot: 0 },
+    };
+  }
+
+  function finish(s, ok, reason, hint) {
+    s.done = true;
+    s.result = { ok, reason, hint };
+    s.phase = ok ? 'CAUGHT' : 'FAILED';
+    s.events.push(ok ? 'caught' : 'fail');
+  }
+
+  function failReasonAtWindow(s) {
+    if (Math.abs(s.vy) >= CATCH.vy) return ['下降速度過快', `抵達筷子時 Vy = ${s.vy.toFixed(1)} m/s。請提高點火高度，讓減速曲線有足夠距離。`];
+    if (Math.abs(s.th) * RAD >= CATCH.th) return ['姿態未對正', `抵達時傾角 ${(s.th * RAD).toFixed(1)}°。請提高 K_d 抑制擺盪，或增加 K_i 消除穩態誤差。`];
+    return ['水平偏移過大', `X = ${s.x.toFixed(1)} m、Vx = ${s.vx.toFixed(1)} m/s。請調整 K_x 導引增益或提早點火。`];
+  }
+
+  function step(s, lv, p) {
+    if (s.done) return;
+    const m = lv.dry + s.fuel;
+    const I = m * (lv.L * lv.L / 12 + lv.R * lv.R / 4) * lv.iFac;
+    const lArm = lv.armFrac * lv.L;
+    const dy = s.y - CATCH_Y;
+
+    // ---------- 飛行階段 ----------
+    if (!s.lit && s.y <= p.ign && s.fuel > 0) {
+      s.lit = true; s.ignT = s.t; s.integ = 0;
+      s.phase = lv.flip ? 'FLIP' : 'BURN';
+      s.events.push('ignite');
+    }
+    if (s.phase === 'FLIP' && Math.abs(s.th) < 15 * DEG && Math.abs(s.om) < 0.6) {
+      s.phase = 'BURN'; s.integ = 0; s.events.push('flipdone');
+    }
+    if (s.phase === 'BURN' && dy < FINAL_ZONE) { s.phase = 'FINAL'; s.events.push('final'); s.dg.overFinal = s.vRefNow - s.vy; }
+
+    // ---------- 氣動阻力 ----------
+    const ux = Math.sin(s.th), uy = Math.cos(s.th), nx = Math.cos(s.th), ny = -Math.sin(s.th);
+    const va = s.vx * ux + s.vy * uy, vl = s.vx * nx + s.vy * ny;
+    const Aend = Math.PI * lv.R * lv.R, Aside = 2 * lv.R * lv.L;
+    const Fa = -0.5 * RHO * lv.cdEnd * Aend * Math.abs(va) * va;
+    const Fl = -0.5 * RHO * lv.cdSide * Aside * Math.abs(vl) * vl;
+    const dragX = Fa * ux + Fl * nx, dragY = Fa * uy + Fl * ny;
+
+    // ---------- 外環：水平位置／速度導引 ----------
+    const Kvx = kvxOf(p.kx);
+    let thMax = lv.thetaMax;
+    if (s.phase === 'FINAL') { const f = clamp(dy / FINAL_ZONE, 0, 1); thMax = 4 + (lv.thetaMax - 4) * f; }
+    if (s.lit && s.phase !== 'FLIP') s.ix = clamp((s.ix || 0) + (0 - s.x) * DT, -12, 12);
+    const thG = clamp(p.kx * (0 - s.x) - Kvx * s.vx + 0.25 * p.kx * (s.ix || 0), -thMax, thMax) * DEG;
+    let thT;
+    if (s.lit) thT = thG;
+    else thT = lv.flip ? lv.bellyAngle * DEG : 0;
+    s.thTarget = thT;
+    const rate = (s.phase === 'FLIP' ? lv.flipRate : lv.refRate) * DEG;
+    s.thRef += clamp(thT - s.thRef, -rate * DT, rate * DT);
+
+    // ---------- 內環：姿態 PID ----------
+    const e = s.thRef - s.th;
+    const kdEff = s.phase === 'FLIP' ? p.kd * lv.flipKdScale : p.kd;
+    s.integ = clamp(s.integ + e * DT, -1, 1);
+    const aCmd = CTRL_C * (p.kp * e + p.ki * s.integ - kdEff * s.om);
+    s.alphaCmd = aCmd;
+
+    // ---------- 垂直：能量最佳化煞車曲線 ----------
+    let thrCmd = 0;
+    if (s.lit && s.fuel > 0) {
+      const aMax = s.Fmax / m - G;
+      const aRef = Math.max(0.8, lv.aRefK * aMax);
+      let vr = vRef(dy, aRef);
+      // 最終進場閘門：水平尚未對準時放慢下降，等待導引收斂
+      if (dy < FINAL_ZONE + 10) {
+        const gate = clamp(1 - (Math.abs(s.x) - 0.7) / 4, 0.2, 1) * clamp(1 - (Math.abs(s.vx) - 0.6) / 3, 0.2, 1);
+        s.gate = gate;
+        if (gate < 1) vr = Math.max(vr, -(0.4 + (Math.abs(vr) - 0.4) * gate));
+      } else s.gate = 1;
+      s.vRefNow = vr;
+      const dvdy = (vRef(dy + 0.05, aRef) - vRef(dy - 0.05, aRef)) / 0.1 * (s.gate || 1);
+      const aff = clamp(dvdy * s.vy, -G, aMax);
+      const aCmdY = aff + lv.kv * (vr - s.vy);
+      const need = (m * (aCmdY + G) - dragY) / (s.Fmax * Math.max(0.25, Math.cos(s.th + s.delta)));
+      thrCmd = clamp(need, lv.minThr, 1);
+      if (s.phase === 'FLIP' && Math.abs(s.th) > 25 * DEG) thrCmd = Math.max(thrCmd, lv.flipThr);
+    }
+    if (s.lit && s.phase !== 'FLIP') {
+      const dg = s.dg; dg.burn += DT;
+      if (thrCmd >= 0.999) dg.sat += DT;
+      if (thrCmd <= lv.minThr + 1e-3 && dy > 40) dg.minThr += DT;
+      const eDeg = e * RAD;
+      if (Math.abs(eDeg) > 0.8) { const sg = Math.sign(eDeg); if (dg.lastSign && sg !== dg.lastSign) dg.cross++; dg.lastSign = sg; }
+      if (s.phase === 'FINAL') { dg.fSum += eDeg; dg.fN++; }
+      const tDeg = s.thTarget * RAD;
+      if (Math.abs(tDeg) > 2) { const sg = Math.sign(tDeg); if (dg.tSign && sg !== dg.tSign) dg.tCross = (dg.tCross || 0) + 1; dg.tSign = sg; }
+    }
+    s.throttle += (thrCmd - s.throttle) * Math.min(1, DT / 0.12);
+    if (!s.lit || s.fuel <= 0) s.throttle = s.lit && s.fuel > 0 ? s.throttle : 0;
+
+    // ---------- 致動器分配：栅格翼／襟翼 + TVC ----------
+    const spd = Math.hypot(s.vx, s.vy);
+    const qn = Math.min(1.5, (spd / 40) * (spd / 40));
+    let finCmd = 0;
+    if (!s.lit) finCmd = clamp(aCmd, -lv.finAuth * qn, lv.finAuth * qn);
+    else if (s.phase === 'FLIP') { const fa = (lv.flapAuth || 0) * Math.min(1, qn); finCmd = clamp(aCmd, -fa, fa); }
+    s.finA += (finCmd - s.finA) * Math.min(1, DT / lv.lag);
+
+    const T = s.Fmax * s.throttle;
+    let dCmd = 0;
+    if (T > 1) {
+      const sd = -(aCmd - finCmd) * I / (T * lArm);
+      dCmd = Math.asin(clamp(sd, -1, 1));
+    }
+    if (s.lit && Math.abs(dCmd) >= GIMBAL_MAX * 0.98) s.dg.gim += DT;
+    dCmd = clamp(dCmd, -GIMBAL_MAX, GIMBAL_MAX);
+    const slew = lv.slew * DEG * DT;
+    s.delta += clamp((dCmd - s.delta) * Math.min(1, DT / lv.lag), -slew, slew);
+
+    // ---------- 動力學積分 ----------
+    const gust = 1 + 0.5 * Math.sin(0.7 * s.t) + 0.3 * Math.sin(1.9 * s.t + 0.4);
+    const windAx = lv.windAccel * gust;
+    const windTq = lv.windTorque * (1 + 0.4 * Math.sin(0.5 * s.t + 1));
+    const phi = s.th + s.delta;
+    const ax = (T * Math.sin(phi) + dragX) / m + windAx;
+    const ay = (T * Math.cos(phi) + dragY) / m - G;
+    const alphaTVC = -lArm * T * Math.sin(s.delta) / I;
+    const alphaAero = lv.aeroK * Math.sin(s.th) * Math.min(1, spd / 40) + windTq - lv.aeroDamp * s.om;
+    const alpha = alphaTVC + s.finA + alphaAero;
+
+    s.vx += ax * DT; s.vy += ay * DT; s.om += alpha * DT;
+    s.x += s.vx * DT; s.y += s.vy * DT; s.th += s.om * DT;
+    s.t += DT;
+    s.fuel -= s.mdot * s.throttle * DT;
+    if (s.fuel <= 0 && s.lit && !s.fuelOut) { s.fuel = 0; s.fuelOut = true; s.events.push('fuelout'); }
+    if (s.fuel < 0) s.fuel = 0;
+
+    if (s.lit && s.phase !== 'FLIP') {
+      s.maxSwing = Math.max(s.maxSwing, Math.abs(s.th) * RAD);
+      const te = (s.thRef - s.th) * RAD; s.trkSum += te * te; s.trkN++;
+    }
+
+    // ---------- 判定 ----------
+    const dy2 = s.y - CATCH_Y, ax2 = Math.abs(s.x);
+    // 成功夾取
+    if (ax2 < CATCH.dx && Math.abs(dy2) < CATCH.dy && Math.abs(s.vy) < CATCH.vy &&
+        Math.abs(s.vx) < CATCH.vx && Math.abs(s.th) * RAD < CATCH.th) {
+      finish(s, true, '成功夾取', '');
+      return;
+    }
+    // 撞上機械臂 / 發射塔
+    if (Math.abs(dy2) < 2.0 && Math.abs(ax2 - s.armX) < lv.R + 0.7) {
+      finish(s, false, '撞毀發射塔機械臂', `在 X = ${s.x.toFixed(1)} m 處撞上張開的筷子。水平導引需更早收斂到塔中心。`);
+      return;
+    }
+    // 錯過夾取窗口
+    if (dy2 < -CATCH.dy && ax2 < s.armX) {
+      const [r, h] = failReasonAtWindow(s);
+      finish(s, false, r, h);
+      return;
+    }
+    // 姿態失控
+    const thLim = (lv.flip && (s.phase === 'BELLY' || s.phase === 'FLIP')) ? 120 : 85;
+    if (Math.abs(s.th) * RAD > thLim) {
+      finish(s, false, '姿態失控翻滾', `傾角超過 ${thLim}°。K_d 太低或 K_p 太高會讓 TVC 迴路發散。`);
+      return;
+    }
+    const omLim = lv.flip && s.phase !== 'BURN' && s.phase !== 'FINAL' ? 4 : 2.2;
+    if (Math.abs(s.om) > omLim) {
+      finish(s, false, '結構過載空中解體', `角速度達 ${(s.om * RAD).toFixed(0)}°/s。增加 K_d 阻尼來抑制震盪。`);
+      return;
+    }
+    // 撞擊地面
+    const bottom = s.y - lv.pinFrac * lv.L * Math.abs(Math.cos(s.th)) - lv.R * Math.abs(Math.sin(s.th));
+    if (bottom <= 0) {
+      let r = '撞擊地面', h = '';
+      if (s.fuelOut) { r = '燃料耗盡墜毀'; h = '燃料提前用完。請降低點火高度以縮短燃燒時間。'; }
+      else if (ax2 >= s.armX) { r = '水平偏移過大'; h = `落點 X = ${s.x.toFixed(1)} m，未進入塔區。請提高 K_x 或提早點火。`; }
+      else if (Math.abs(s.vy) > 5) { r = '下降速度過快'; h = '請提高點火高度。'; }
+      finish(s, false, r, h);
+      return;
+    }
+    if (s.t > 150) finish(s, false, '任務逾時', '火箭長時間未抵達夾取區。');
+  }
+
+  // 評分（滿分 100）
+  function score(s, lv) {
+    const fuelPct = s.fuel / lv.fuel * 100;
+    const trkRms = s.trkN ? Math.sqrt(s.trkSum / s.trkN) : 0;
+    // 各項依「該關可達到的最佳值 → 較差值」線性給分，讓不同關卡難度可公平比較
+    const R = lv.scoreRef;
+    const better = (v, [good, bad]) => clamp((bad - v) / (bad - good), 0, 1);      // 越小越好
+    const higher = (v, [bad, good]) => clamp((v - bad) / (good - bad), 0, 1);      // 越大越好
+    const parts = [
+      { k: '燃料剩餘', v: fuelPct.toFixed(1) + ' %', pts: higher(fuelPct, R.fuel) * 25, max: 25 },
+      { k: '姿態追蹤誤差 RMS', v: trkRms.toFixed(2) + '°', pts: better(trkRms, R.trk) * 25, max: 25 },
+      { k: '最大擺盪角', v: s.maxSwing.toFixed(1) + '°', pts: better(s.maxSwing, R.swing) * 25, max: 25 },
+      { k: '著陸速度（目標 −1.5）', v: s.vy.toFixed(2) + ' m/s', pts: clamp(1 - Math.abs(s.vy + V_TARGET) / 1.0, 0, 1) * 15, max: 15 },
+      { k: '水平對準誤差', v: Math.abs(s.x).toFixed(2) + ' m', pts: clamp(1 - Math.abs(s.x) / CATCH.dx, 0, 1) * 10, max: 10 },
+    ];
+    const pts = Math.round(parts.reduce((a, p) => a + p.pts, 0));
+    const grade = pts >= 80 ? 'S' : pts >= 65 ? 'A' : pts >= 50 ? 'B' : 'C';
+    return { fuelPct, trkRms, maxSwing: s.maxSwing, vy: s.vy, vx: s.vx, x: s.x, th: s.th * RAD, pts, grade, t: s.t, parts };
+  }
+
+  function simulate(lv, p) {
+    const s = createState(lv); let n = 0;
+    while (!s.done && n < 60 * 160) { step(s, lv, p); n++; }
+    s.events.length = 0;
+    return { s, sc: s.result && s.result.ok ? score(s, lv) : null };
+  }
+
+
+  // ===== 調參顧問：實際重飛微調後的參數，只推薦真的有效的改動 =====
+  const RANGES = { kp: [1, 20, 0.1], ki: [0, 5, 0.05], kd: [0.5, 15, 0.1], ign: [60, 220, 1], kx: [0.2, 3, 0.05] };
+  const PNAME = { kp: 'K_p', ki: 'K_i', kd: 'K_d', ign: '點火高度', kx: 'K_x' };
+  function snap(k, v) { const [a, b, st] = RANGES[k]; return +clamp(Math.round(v / st) * st, a, b).toFixed(2); }
+  function candidates(p) {
+    const c = [];
+    const push = (k, v) => { v = snap(k, v); if (Math.abs(v - p[k]) > 1e-6) c.push({ [k]: v }); };
+    push('kp', p.kp * 0.7); push('kp', p.kp * 1.35);
+    push('kd', p.kd - 2); push('kd', p.kd + 2.5); push('kd', p.kd + 5);
+    if (p.ki < 0.05) { push('ki', 0.5); push('ki', 1.2); } else { push('ki', p.ki * 0.5); push('ki', p.ki * 2); push('ki', 0); }
+    push('ign', p.ign - 20); push('ign', p.ign + 15); push('ign', p.ign + 35);
+    push('kx', p.kx * 0.6); push('kx', p.kx * 1.4);
+    return c;
+  }
+  function diagnose(lv, s, p) {
+    const dg = s.dg, out = [];
+    if (p && p.kd <= lv.lag * p.kp * 1.6) out.push({ k: 'stab', t: `K_d = ${p.kd} 低於穩定判據 τ·K_p 的 1.6 倍（${(lv.lag * p.kp * 1.6).toFixed(2)}）→ 致動器延遲會讓姿態迴路發散。` });
+    const rms = s.trkN ? Math.sqrt(s.trkSum / s.trkN) : 0;
+    const mean = dg.fN ? dg.fSum / dg.fN : 0;
+    if (!s.lit) out.push({ k: 'ign', t: '引擎始終沒有點火。' });
+    const speedFail = s.result && !s.result.ok && /速度|機械臂/.test(s.result.reason) && dg.sat > 0.5;
+    const hardLanding = s.result && s.result.ok && Math.abs(s.vy) > 2.0 && dg.sat > 0.5;
+    if (speedFail || hardLanding) {
+      out.push({ k: 'sat', t: speedFail
+        ? `點火後引擎全開 ${dg.sat.toFixed(1)} s，抵達筷子時仍有 ${Math.abs(s.vy).toFixed(1)} m/s 的下降速度 → 點火偏晚，煞車距離不夠。`
+        : `引擎全開 ${dg.sat.toFixed(1)} s 才勉強煞住，夾取時下降速度 ${Math.abs(s.vy).toFixed(2)} m/s 偏快（目標 1.5）→ 點火稍晚。` });
+    } else if (dg.sat > 1.2 && s.result && s.result.ok && p) {
+      // 有追上曲線：這是省燃料的點火時機，算出離極限還有多少高度
+      let margin = 0;
+      for (let d = 5; d <= 40; d += 5) { const q = Object.assign({}, p, { ign: p.ign - d }); if (q.ign < 60 || !simulate(lv, q).sc) break; margin = d; }
+      out.push({ k: 'edge', t: `點火後引擎先全開 ${dg.sat.toFixed(1)} s，才把速度壓回煞車曲線上 → 這是很省燃料的點火時機，但已接近極限${margin < 40 ? `（再低約 ${margin + 5} m 就會煞不住）` : ''}。` });
+    }
+    if (dg.minThr > 1.5) out.push({ k: 'idle', t: `點火後有 ${dg.minThr.toFixed(1)} s 只用最低油門「等高度」→ 點火偏早，多燒了燃料。` });
+    if ((dg.tCross || 0) >= 2 && s.maxSwing > lv.scoreRef.swing[0] + 2) out.push({ k: 'guid', t: `黃線（導引目標傾角）本身左右反轉了 ${dg.tCross} 次 → K_x 水平導引太激進，一直要求大角度來回修正。` });
+    if (dg.cross >= 4) out.push({ k: 'osc', t: `示波器藍線來回穿越黃線 ${dg.cross} 次 → 姿態迴路阻尼不足（欠阻尼擺盪）。` });
+    if (Math.abs(mean) > 1.2) out.push({ k: 'ss', t: `最終進場時傾角平均偏離目標 ${mean.toFixed(1)}° → 有穩態誤差（${lv.windAccel ? '側風／力矩干擾' : '藍線一直偏在黃線同一側'}）。` });
+    if (dg.gim > 0.8) out.push({ k: 'gim', t: `TVC 噴嘴有 ${dg.gim.toFixed(1)} s 打到 ±18° 極限 → 要求的轉動超過致動器能力。` });
+    if (rms > lv.scoreRef.trk[1] * 0.6 && dg.cross < 4) out.push({ k: 'lag', t: `姿態追蹤誤差 RMS ${rms.toFixed(1)}°，藍線明顯落後黃線 → 反應偏慢。` });
+    if (s.maxSwing > (lv.scoreRef.swing[0] + lv.scoreRef.swing[1]) / 2) out.push({ k: 'swing', t: `最大擺盪角 ${s.maxSwing.toFixed(1)}° 偏大 → 導引要求的傾角太大或姿態過衝。` });
+    const PRI = ['stab', 'ign', 'sat', 'guid', 'osc', 'lag', 'gim', 'idle', 'swing', 'ss', 'edge'];
+    let list = out.slice().sort((a, b) => PRI.indexOf(a.k) - PRI.indexOf(b.k));
+    if (list.some(o => o.k === 'stab') || (s.result && !s.result.ok && /翻滾|解體/.test(s.result.reason)))
+      list = list.filter(o => !['ss', 'lag', 'swing', 'guid'].includes(o.k));   // 已發散時這些數字沒有意義
+    list = list.slice(0, 3);
+    const R = lv.scoreRef;
+    const healthy = rms <= R.trk[0] + (R.trk[1] - R.trk[0]) * 0.4 && s.maxSwing <= R.swing[0] + (R.swing[1] - R.swing[0]) * 0.4;
+    if (!list.length && s.result && s.result.ok) list.push(healthy
+      ? { k: 'good', t: '這次飛行的姿態迴路相當健康，剩下主要是燃料與著陸精度的細部取捨。' }
+      : { k: 'meh', t: `沒有明顯的單一問題，但追蹤誤差 ${rms.toFixed(1)}°、擺盪 ${s.maxSwing.toFixed(1)}° 仍有進步空間，可以小幅嘗試各參數。` });
+    return { list, rms, mean };
+  }
+  const GEN = {
+    ign: ['晚一點點火省燃料', '早一點點火，留足煞車距離'],
+    kd: ['降低阻尼讓反應更俐落', '加大阻尼抑制擺盪'],
+    kp: ['降低回正力道避免超調與噴嘴飽和', '提高回正力道讓姿態跟得更緊'],
+    ki: ['減少積分避免積分飽和', '加入積分消除穩態誤差'],
+    kx: ['降低導引增益，避免要求過大傾角', '提高導引增益，更積極切向塔中心'],
+  };
+  function why(k, dir, s, d, brief) {
+    const dg = s.dg, up = dir > 0;
+    if (brief) return GEN[k][up ? 1 : 0];
+    switch (k) {
+      case 'ign':
+        if (up) return ((s.result && s.result.ok && Math.abs(s.vy) > 2.0) || (s.result && !s.result.ok && /速度/.test(s.result.reason))) ? `煞車距離不夠：引擎全開 ${dg.sat.toFixed(1)} s 仍來不及減速。早一點點火，讓減速曲線從更高處開始。` : '多一點高度，水平導引就有更多秒數慢慢對準塔中心，不必急轉。';
+        return dg.minThr > 1.5 ? `點火太早，有 ${dg.minThr.toFixed(1)} s 在空中低油門等待。晚一點點火可以省下燃料。` : '縮短燃燒時間可以省燃料（但別低到來不及煞車）。';
+      case 'kd':
+        if (up) return dg.cross >= 2 ? `加大角速度阻尼，抑制擺盪（這次藍線來回穿越黃線 ${dg.cross} 次）。` : '加大角速度阻尼，讓姿態變化更沉穩、過衝更小。';
+        return `阻尼偏重讓反應變鈍（追蹤誤差 ${d.rms.toFixed(1)}°），稍降 K_d 讓藍線更快貼上黃線。`;
+      case 'kp':
+        if (up) return `回正力道不足，藍線落後黃線（追蹤誤差 ${d.rms.toFixed(1)}°）。提高 K_p 讓姿態跟得更緊。`;
+        return `K_p 太猛造成超調${dg.gim > 0.8 ? '，噴嘴也常打到 ±18° 極限' : ''}。降低一點讓動作更平順。`;
+      case 'ki':
+        if (up) return Math.abs(d.mean) > 0.5 ? `最終進場時傾角平均偏離目標 ${d.mean.toFixed(1)}°，積分項能慢慢累積修正、消除這個穩態誤差。` : '加入少量積分，抵銷持續的干擾力矩。';
+        return '積分累積過多會造成緩慢的來回漂移（積分飽和），減少 K_i 讓收斂更乾淨。';
+      case 'kx':
+        if (up) return `水平導引太遲鈍，最後仍偏離塔中心 ${Math.abs(s.x).toFixed(1)} m。提高 K_x 讓火箭更積極切向 X = 0。`;
+        return s.maxSwing > 3 ? `導引太激進，一直要求大角度傾斜（最大擺盪 ${s.maxSwing.toFixed(1)}°）。降低 K_x 讓箭身更平穩地平移。` : '降低 K_x，讓導引要求的傾角小一點、平移更平穩。';
+    }
+    return '';
+  }
+  function advise(lv, p, s) {
+    const base = s.result && s.result.ok ? score(s, lv).pts : null;
+    const d = diagnose(lv, s, p);
+    const tries = candidates(p).map(ch => {
+      const q = Object.assign({}, p, ch); const r = simulate(lv, q);
+      return { ch, q, ok: !!r.sc, pts: r.sc ? r.sc.pts : -1, grade: r.sc ? r.sc.grade : '', reason: r.sc ? '' : r.s.result.reason };
+    });
+    let good = tries.filter(t => t.ok && (base == null || t.pts >= base + 2)).sort((a, b) => b.pts - a.pts);
+    // 嘗試把最好的兩個單一改動組合起來
+    if (good.length >= 2) {
+      const a = good[0], b = good.find(t => Object.keys(t.ch)[0] !== Object.keys(a.ch)[0]);
+      if (b) {
+        const q = Object.assign({}, p, a.ch, b.ch); const r = simulate(lv, q);
+        if (r.sc && r.sc.pts > a.pts + 1) good.unshift({ ch: Object.assign({}, a.ch, b.ch), q, ok: true, pts: r.sc.pts, grade: r.sc.grade, combo: true });
+      }
+    }
+    if (base == null && !good.length) {
+      // 失敗且單一改動救不回來：嘗試兩兩組合
+      const cs = candidates(p);
+      outer: for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+        if (Object.keys(cs[i])[0] === Object.keys(cs[j])[0]) continue;
+        const q = Object.assign({}, p, cs[i], cs[j]); const r = simulate(lv, q);
+        if (r.sc) { good.push({ ch: Object.assign({}, cs[i], cs[j]), q, ok: true, pts: r.sc.pts, grade: r.sc.grade, combo: true }); if (good.length >= 2) break outer; }
+      }
+      good.sort((a, b) => b.pts - a.pts);
+    }
+    if (!good.length) {
+      // 仍救不回來：逐步向本關建議值靠攏，找出最小幅度且能成功的修正
+      for (const f of [0.35, 0.6, 1]) {
+        const q = {}; for (const k in RANGES) q[k] = snap(k, p[k] + (lv.suggest[k] - p[k]) * f);
+        const ch = {}; for (const k in RANGES) if (Math.abs(q[k] - p[k]) > (RANGES[k][1] - RANGES[k][0]) * 0.04) ch[k] = q[k];
+        const qq = Object.assign({}, p, ch); const r = simulate(lv, qq);
+        if (r.sc && Object.keys(ch).length) { good.push({ ch, q: qq, ok: true, pts: r.sc.pts, grade: r.sc.grade, combo: true }); break; }
+      }
+    }
+    const seen = new Set();
+    const tips = [];
+    for (const t of good) {
+      const key = JSON.stringify(t.ch); if (seen.has(key)) continue; seen.add(key);
+      const changes = Object.keys(t.ch).map(k => ({ k, name: PNAME[k], from: p[k], to: t.ch[k] }));
+      const brief = changes.length > 2;
+      const text = brief ? '與穩定解差距較大，先往本關建議值靠攏：' + changes.map(c => why(c.k, Math.sign(c.to - c.from), s, d, true)).join('；') + '。'
+                         : changes.map(c => why(c.k, Math.sign(c.to - c.from), s, d)).join(' ');
+      tips.push({ changes, params: t.q, pts: t.pts, grade: t.grade, combo: !!t.combo, why: text });
+      if (tips.length >= 3) break;
+    }
+    return { base, diag: d.list, tips, fallback: !tips.length };
+  }
+
+  root.SimCore = { simulate, advise, diagnose, G, DT, DEG, RAD, CATCH_Y, CATCH, CTRL_C, FINAL_ZONE, GIMBAL_MAX, LEVELS, createState, step, score, kvxOf, vRef, clamp };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+(function () {
+'use strict';
+const S = window.SimCore;
+const { DEG, RAD, clamp } = S;
+const lerp = (a, b, t) => a + (b - a) * t;
+const $ = (id) => document.getElementById(id);
+
+const PHASE_NAME = {
+  IDLE: '待命 STANDBY', COAST: '無動力下降・栅格翼控制', BELLY: '肚皮朝下滑翔 BELLY-FLOP',
+  FLIP: '翻轉機動 FLIP MANEUVER', BURN: '著陸減速燃燒 LANDING BURN', FINAL: '最終進場 FINAL APPROACH',
+  CAUGHT: '✔ 已夾取 CAUGHT', FAILED: '✖ 任務失敗',
+};
+const ARM_OPEN = 0.6, HINGE_Z = -8.5, TOWER_Z = -12.6, ARM_LEN = 11;
+
+// ======================================================================
+// 狀態
+// ======================================================================
+let levelIdx = 0, lv = S.LEVELS[0];
+let params = { kp: 10.5, ki: 2.5, kd: 7.8, ign: 140, kx: 1.6 };
+let state = S.createState(lv);
+let running = false, timeScale = 1, acc = 0;
+let catchAnim = null, failFx = null;
+let zoomMul = 1, yaw = 0, pitchOff = 0;
+
+// ======================================================================
+// Three.js 基礎
+// ======================================================================
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.domElement.className = 'gl';
+view.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.5, 6000);
+camera.position.set(0, 150, 300);
+const camLook = new THREE.Vector3(0, 100, 0);
+
+// 天空漸層
+(function sky() {
+  const c = document.createElement('canvas'); c.width = 4; c.height = 512;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 512);
+  gr.addColorStop(0, '#030712'); gr.addColorStop(0.45, '#0d2142'); gr.addColorStop(0.72, '#2c4a78');
+  gr.addColorStop(0.86, '#b7795a'); gr.addColorStop(1, '#f3a65f');
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 512);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
+  scene.background = t;
+})();
+scene.fog = new THREE.Fog(0x3a4a6a, 700, 2600);
+
+scene.add(new THREE.HemisphereLight(0x9fbfff, 0x3a2c22, 0.75));
+const sun = new THREE.DirectionalLight(0xffd7a8, 1.35);
+sun.position.set(-160, 220, 180);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 110, bottom: -20, near: 10, far: 700 });
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -0.0005;
+scene.add(sun); scene.add(sun.target);
+const engineLight = new THREE.PointLight(0xff9a3c, 0, 160, 1.6);
+scene.add(engineLight);
+
+// 星空
+(function stars() {
+  const n = 900, pos = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const th = Math.random() * Math.PI * 2, ph = Math.random() * 0.45 * Math.PI;
+    const r = 3000;
+    pos[i * 3] = r * Math.cos(ph) * Math.cos(th);
+    pos[i * 3 + 1] = 400 + r * Math.sin(ph);
+    pos[i * 3 + 2] = -Math.abs(r * Math.cos(ph) * Math.sin(th)) - 500;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xcfe0ff, size: 2.2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.8 })));
+})();
+
+// ---------- 文字標籤 ----------
+function makeLabel(text, color = '#9fd8ff', h = 4, bg = 'rgba(6,12,24,0.55)') {
+  const c = document.createElement('canvas');
+  const g = c.getContext('2d');
+  const fs = 44;
+  g.font = `600 ${fs}px ui-monospace, Menlo, monospace`;
+  const w = Math.ceil(g.measureText(text).width) + 28;
+  c.width = w; c.height = fs + 22;
+  g.font = `600 ${fs}px ui-monospace, Menlo, "PingFang TC", "Microsoft JhengHei", monospace`;
+  if (bg) { g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); }
+  g.fillStyle = color; g.textBaseline = 'middle'; g.fillText(text, 14, c.height / 2 + 2);
+  const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 4;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
+  sp.scale.set(h * c.width / c.height, h, 1);
+  sp.userData.setText = (t) => { const s2 = makeLabel(t, color, h, bg); sp.material.map.dispose(); sp.material.map = s2.material.map; sp.scale.copy(s2.scale); };
+  return sp;
+}
+
+// ======================================================================
+// 環境：地面、網格、山脈、發射場
+// ======================================================================
+const env = new THREE.Group(); scene.add(env);
+(function buildEnv() {
+  // 地面
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000), new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.95 }));
+  ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; env.add(ground);
+  // 混凝土發射台
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(150, 0.4, 70), new THREE.MeshStandardMaterial({ color: 0x5a5f66, roughness: 0.85 }));
+  pad.position.set(15, 0.2, -10); pad.receiveShadow = true; env.add(pad);
+  // 地面速度參考網格
+  const gg = new THREE.GridHelper(4000, 200, 0x3c5a85, 0x2a3e5c);
+  gg.position.y = 0.45; gg.material.transparent = true; gg.material.opacity = 0.45; env.add(gg);
+  // 天際線高度網格（垂直 XY 平面）
+  const sg = new THREE.GridHelper(3000, 150, 0x3ad1ff, 0x2d5a8a);
+  sg.rotation.x = Math.PI / 2; sg.position.set(0, 1500, -90);
+  sg.material.transparent = true; sg.material.opacity = 0.16; sg.material.depthWrite = false; env.add(sg);
+  // 遠景山脈
+  const rnd = mulberry(7);
+  for (let i = 0; i < 46; i++) {
+    const far = i < 26;
+    const r = far ? 140 + rnd() * 220 : 70 + rnd() * 120;
+    const h = far ? 120 + rnd() * 320 : 50 + rnd() * 140;
+    const geo = new THREE.ConeGeometry(r, h, 5 + Math.floor(rnd() * 3), 1);
+    const col = new THREE.Color().setHSL(0.6 + rnd() * 0.04, 0.22, far ? 0.2 + rnd() * 0.06 : 0.14 + rnd() * 0.05);
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: col, flatShading: true, roughness: 1 }));
+    m.position.set(-2200 + rnd() * 4400, h / 2 - 2, far ? -1300 - rnd() * 700 : -650 - rnd() * 350);
+    m.rotation.y = rnd() * 3;
+    env.add(m);
+    if (far && h > 300) {
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(r * 0.22, h * 0.22, geo.parameters.radialSegments, 1), new THREE.MeshStandardMaterial({ color: 0xdfe8f5, flatShading: true }));
+      cap.position.set(m.position.x, h - h * 0.11 - 2, m.position.z); cap.rotation.y = m.rotation.y; env.add(cap);
+    }
+  }
+  // 儲槽區
+  const tankMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.6, roughness: 0.35 });
+  for (let i = 0; i < 6; i++) {
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 26, 20), tankMat);
+    t.position.set(70 + (i % 3) * 9, 13, -40 - Math.floor(i / 3) * 9); t.castShadow = t.receiveShadow = true; env.add(t);
+  }
+  for (let i = 0; i < 3; i++) {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(5, 20, 14), tankMat);
+    s.position.set(110 + i * 12, 5.5, -30); s.castShadow = true; env.add(s);
+  }
+  // 發射座 OLM（裝飾）
+  const olm = new THREE.Group();
+  const steel = new THREE.MeshStandardMaterial({ color: 0x6e737b, metalness: 0.7, roughness: 0.45 });
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(1.4, 20, 1.4), steel);
+    leg.position.set(Math.cos(a) * 7, 10, Math.sin(a) * 7); leg.castShadow = true; olm.add(leg);
+  }
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(7, 1.1, 10, 36), steel); ring.rotation.x = Math.PI / 2; ring.position.y = 20.5; olm.add(ring);
+  olm.position.set(-46, 0, -18); env.add(olm);
+  // 遠處建築
+  for (let i = 0; i < 9; i++) {
+    const h = 6 + rnd() * 22;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(10 + rnd() * 16, h, 10 + rnd() * 10), new THREE.MeshStandardMaterial({ color: 0x3a414c, roughness: 0.9 }));
+    b.position.set(-260 + i * 70 + rnd() * 20, h / 2, -150 - rnd() * 80); env.add(b);
+  }
+})();
+function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// 高度刻度標籤（跟隨相機 X）
+const altLabels = new THREE.Group(); scene.add(altLabels);
+for (let h = 50; h <= 600; h += 50) {
+  const l = makeLabel(`${h} m`, '#6fb6e8', 5, null); l.position.set(0, h, -88); l.userData.h = h; altLabels.add(l);
+}
+
+// 目標夾取區 + 點火高度線
+const targetBox = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(4.4, 5, 3)), new THREE.LineBasicMaterial({ color: 0x3dffa2, transparent: true, opacity: 0.8 }));
+targetBox.position.set(0, 48, 0); scene.add(targetBox);
+const targetLine = new THREE.Mesh(new THREE.PlaneGeometry(60, 0.18), new THREE.MeshBasicMaterial({ color: 0x3dffa2, transparent: true, opacity: 0.45, depthWrite: false }));
+targetLine.position.set(0, 48, 0.2); scene.add(targetLine);
+const targetLbl = makeLabel('CATCH Y=48m', '#3dffa2', 2.4); targetLbl.position.set(16, 50.5, 0); scene.add(targetLbl);
+const ignLine = new THREE.Mesh(new THREE.PlaneGeometry(4000, 0.35), new THREE.MeshBasicMaterial({ color: 0xffb02e, transparent: true, opacity: 0.55, depthWrite: false }));
+scene.add(ignLine);
+const ignLbl = makeLabel('點火高度 150 m', '#ffb02e', 4.5); scene.add(ignLbl);
+
+// ======================================================================
+// 發射塔 + Mechazilla 筷子
+// ======================================================================
+const tower = new THREE.Group(); scene.add(tower);
+const armL = new THREE.Group(), armR = new THREE.Group();
+let armAngle = ARM_OPEN;
+(function buildTower() {
+  const H = 86, W = 3.3;
+  const steel = new THREE.MeshStandardMaterial({ color: 0x4d535c, metalness: 0.75, roughness: 0.5 });
+  const g = new THREE.Group(); g.position.set(0, 0, TOWER_Z); tower.add(g);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const col = new THREE.Mesh(new THREE.BoxGeometry(0.9, H, 0.9), steel);
+    col.position.set(sx * W, H / 2, sz * W); col.castShadow = true; g.add(col);
+  }
+  const pts = [];
+  for (let y = 0; y < H - 4; y += 6) {
+    const y2 = y + 6;
+    const faces = [[[-W, -W], [W, -W]], [[W, -W], [W, W]], [[W, W], [-W, W]], [[-W, W], [-W, -W]]];
+    for (const [[x1, z1], [x2, z2]] of faces) {
+      pts.push(x1, y, z1, x2, y2, z2, x2, y, z2, x1, y2, z1, x1, y2, z1, x2, y2, z2);
+    }
+  }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x8a96a8, transparent: true, opacity: 0.75 })));
+  const top = new THREE.Mesh(new THREE.BoxGeometry(8.5, 2.2, 8.5), steel); top.position.y = H; top.castShadow = true; g.add(top);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 12), steel); rod.position.y = H + 7; g.add(rod);
+  // 警示燈
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3344 }));
+  beacon.position.y = H + 13; g.add(beacon); tower.userData.beacon = beacon;
+  // 夾臂滑座
+  const car = new THREE.Mesh(new THREE.BoxGeometry(10, 4.5, 2.6), new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.7, roughness: 0.5 }));
+  car.position.set(0, 47.2, W + 1.4); car.castShadow = true; g.add(car);
+  // 機械臂
+  const armMat = new THREE.MeshStandardMaterial({ color: 0x6a717c, metalness: 0.75, roughness: 0.4 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xffc23d, metalness: 0.3, roughness: 0.5, emissive: 0x3a2600 });
+  for (const [arm, side] of [[armL, -1], [armR, 1]]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.2, ARM_LEN), armMat);
+    beam.position.set(side * 0.45, -1.1, ARM_LEN / 2); beam.castShadow = true; arm.add(beam);
+    const truss = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.2, 3.2, ARM_LEN, 1, 1, 6)), new THREE.LineBasicMaterial({ color: 0x9aa6b8 }));
+    truss.position.set(side * 0.6, -1.4, ARM_LEN / 2); arm.add(truss);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.25, ARM_LEN * 0.7), railMat);
+    rail.position.set(-side * 0.05, 0.08, ARM_LEN * 0.6); arm.add(rail);
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 3.4, 14), armMat);
+    hinge.position.y = -1.2; arm.add(hinge);
+    scene.add(arm);
+  }
+})();
+function placeArms(angle) {
+  const hx = lv.R + 0.6;
+  armL.position.set(-hx, 48, HINGE_Z); armR.position.set(hx, 48, HINGE_Z);
+  armL.rotation.y = -angle; armR.rotation.y = angle;
+}
+
+// ======================================================================
+// 火箭模型
+// ======================================================================
+let rocket = null;
+function gridFinTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.fillStyle = 'rgba(0,0,0,0)'; g.clearRect(0, 0, 64, 64);
+  g.strokeStyle = '#2b2f35'; g.lineWidth = 5; g.strokeRect(2, 2, 60, 60);
+  g.lineWidth = 2.5;
+  for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(0, i * 64 / 6 + i * 3 - 8); g.lineTo(64, i * 64 / 6 - 8 - i * 3 + 20); g.stroke(); g.beginPath(); g.moveTo(i * 64 / 6, 0); g.lineTo(i * 64 / 6, 64); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); return t;
+}
+const GRID_TEX = gridFinTexture();
+
+function buildRocket(L) {
+  if (rocket) { scene.remove(rocket.group); }
+  const g = new THREE.Group();
+  const len = L.L, R = L.R, yb = -L.pinFrac * len, yt = yb + len;
+  let bodyMat, accentMat = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.6, metalness: 0.3 });
+  const parts = [];
+  const add = (mesh, parent = g) => { mesh.castShadow = true; parent.add(mesh); parts.push(mesh); return mesh; };
+
+  if (L.id === 1) {
+    bodyMat = new THREE.MeshPhysicalMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.42, roughness: 0.1, metalness: 0, clearcoat: 1 });
+    const bodyH = len * 0.82;
+    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, bodyH, 28), bodyMat)).position.y = yb + bodyH / 2;
+    const water = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 0.93, R * 0.93, bodyH * 0.45, 24), new THREE.MeshStandardMaterial({ color: 0x1e7fd8, transparent: true, opacity: 0.75, roughness: 0.2 })));
+    water.position.y = yb + bodyH * 0.24; g.userData.water = water; g.userData.waterH = bodyH * 0.45; g.userData.waterY0 = yb + 0.1;
+    const nose = add(new THREE.Mesh(new THREE.ConeGeometry(R, len * 0.18, 28), new THREE.MeshStandardMaterial({ color: 0xff3b47, roughness: 0.4 })));
+    nose.position.y = yb + bodyH + len * 0.09;
+    for (let i = 0; i < 3; i++) {
+      const fin = add(new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.8, 1.3), new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 })));
+      const a = i / 3 * Math.PI * 2;
+      fin.position.set(Math.sin(a) * (R + 0.6), yb + 1.1, Math.cos(a) * (R + 0.6)); fin.rotation.y = a;
+    }
+    const band = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.04, R * 1.04, 0.4, 28), new THREE.MeshStandardMaterial({ color: 0xffffff })));
+    band.position.y = 0;
+  } else if (L.id === 2) {
+    bodyMat = new THREE.MeshStandardMaterial({ color: 0xeef1f5, roughness: 0.45, metalness: 0.1 });
+    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, len, 28), bodyMat)).position.y = yb + len / 2;
+    const inter = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.01, R * 1.01, len * 0.12, 28), accentMat));
+    inter.position.y = yt - len * 0.06;
+    const soot = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.005, R * 1.005, len * 0.25, 28), new THREE.MeshStandardMaterial({ color: 0x6c6a66, roughness: 0.9, transparent: true, opacity: 0.55 })));
+    soot.position.y = yb + len * 0.13;
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4 * Math.PI * 2 + Math.PI / 4;
+      const leg = add(new THREE.Mesh(new THREE.BoxGeometry(0.35, len * 0.2, 0.25), accentMat));
+      leg.position.set(Math.sin(a) * (R + 0.15), yb + len * 0.1, Math.cos(a) * (R + 0.15)); leg.rotation.y = a;
+    }
+  } else if (L.id === 3) {
+    bodyMat = new THREE.MeshStandardMaterial({ color: 0xc3c8cf, roughness: 0.32, metalness: 0.85 });
+    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, len, 36), bodyMat)).position.y = yb + len / 2;
+    const ring = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.01, R * 1.01, 2.2, 36, 1, true), new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.7, metalness: 0.6 })));
+    ring.position.y = yt - 1.1;
+    for (let k = 0; k < 4; k++) {
+      const weld = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.003, R * 1.003, 0.12, 36), new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.9, roughness: 0.3 })));
+      weld.position.y = yb + len * (0.2 + k * 0.17);
+    }
+  } else {
+    bodyMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd3, roughness: 0.3, metalness: 0.85 });
+    const bodyH = len * 0.78;
+    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, bodyH, 36), bodyMat)).position.y = yb + bodyH / 2;
+    const ptsN = [];
+    for (let i = 0; i <= 16; i++) { const t = i / 16; ptsN.push(new THREE.Vector2(R * Math.sqrt(1 - t * t * 0.98), t * len * 0.22)); }
+    const nose = add(new THREE.Mesh(new THREE.LatheGeometry(ptsN, 36), bodyMat)); nose.position.y = yb + bodyH;
+    // 隔熱瓦（肚皮，+x 側）
+    const tiles = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.015, R * 1.015, bodyH, 36, 1, true, Math.PI * 0.0, Math.PI), new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.85, side: THREE.DoubleSide })));
+    tiles.position.y = yb + bodyH / 2;
+    const flapMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.8, metalness: 0.3 });
+    g.userData.flaps = [];
+    for (const [fy, fh] of [[yb + 0.5, len * 0.22], [yb + bodyH + len * 0.02, len * 0.13]]) {
+      for (const sz of [-1, 1]) {
+        const piv = new THREE.Group(); piv.position.set(R * 0.4, fy, sz * R * 0.9); g.add(piv);
+        const f = add(new THREE.Mesh(new THREE.BoxGeometry(0.25, fh, R * 1.1), flapMat), piv);
+        f.position.set(0, fh / 2, sz * R * 0.55);
+        g.userData.flaps.push({ piv, sz });
+      }
+    }
+  }
+  // 栅格翼
+  g.userData.fins = [];
+  if (L.id !== 4) {
+    const fs = L.id === 1 ? 0.9 : L.id === 2 ? 1.6 : 2.6;
+    const finMat = new THREE.MeshStandardMaterial({ map: GRID_TEX, transparent: true, alphaTest: 0.2, side: THREE.DoubleSide, color: 0x9aa3ae, metalness: 0.6, roughness: 0.5 });
+    const fy = L.id === 1 ? yb + len * 0.66 : yt - (L.id === 3 ? 3.2 : len * 0.08);
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4 * Math.PI * 2;
+      const piv = new THREE.Group(); piv.position.set(Math.sin(a) * R, fy, Math.cos(a) * R); piv.rotation.y = a; g.add(piv);
+      const f = add(new THREE.Mesh(new THREE.PlaneGeometry(fs * 0.7, fs), finMat), piv);
+      f.rotation.x = Math.PI / 2; f.position.z = fs * 0.5;
+      g.userData.fins.push(piv);
+    }
+  }
+  // 承接銷 Catch Pins
+  const pinMat = new THREE.MeshStandardMaterial({ color: 0xffc23d, metalness: 0.5, roughness: 0.4, emissive: 0x3a2600 });
+  for (const sx of [-1, 1]) {
+    const pin = add(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.45, 0.8), pinMat));
+    pin.position.set(sx * (R + 0.45), 0.22, -0.6);
+  }
+  // 引擎（可偏轉）
+  const gimbal = new THREE.Group(); gimbal.position.y = yb; g.add(gimbal);
+  const nozMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.8, roughness: 0.35, side: THREE.DoubleSide });
+  const nh = L.id === 1 ? 0.9 : L.id === 2 ? 1.6 : 2.4;
+  const nr = L.id === 1 ? 0.28 : L.id === 2 ? 0.55 : 0.7;
+  const nozPos = L.id === 3 ? [[0, 0], [1.1, 0], [-1.1, 0], [0.55, 0.95], [-0.55, 0.95], [0.55, -0.95], [-0.55, -0.95]]
+    : L.id === 4 ? [[0, 0.75], [0.65, -0.38], [-0.65, -0.38]] : [[0, 0]];
+  const nozSc = L.id === 3 ? 0.62 : L.id === 4 ? 0.85 : 1;
+  for (const [nx, nz] of nozPos) {
+    const noz = add(new THREE.Mesh(new THREE.CylinderGeometry(nr * 0.45 * nozSc, nr * nozSc, nh * nozSc, 20, 1, true), nozMat), gimbal);
+    noz.position.set(nx, -nh * nozSc / 2, nz);
+  }
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffb055, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+  const plume = new THREE.Mesh(new THREE.ConeGeometry(L.id === 3 ? 2.0 : L.id === 4 ? 1.5 : nr * 1.1, 1, 20, 1, true), glowMat);
+  plume.rotation.x = Math.PI; plume.position.y = -nh * nozSc; gimbal.add(plume);
+  const core = new THREE.Mesh(new THREE.ConeGeometry(L.id === 3 ? 1.1 : L.id === 4 ? 0.8 : nr * 0.6, 1, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff4dd, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+  core.rotation.x = Math.PI; core.position.y = -nh * nozSc; gimbal.add(core);
+  scene.add(g);
+  rocket = { group: g, gimbal, plume, core, exitY: -nh * nozSc, L };
+  return rocket;
+}
+
+// ======================================================================
+// 粒子系統（自訂 shader：逐粒子大小與透明度）
+// ======================================================================
+const SPRITE = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+})();
+class Particles {
+  constructor(max, additive) {
+    this.max = max; this.i = 0;
+    this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
+    this.alpha = new Float32Array(max); this.size = new Float32Array(max);
+    this.vel = new Float32Array(max * 3); this.life = new Float32Array(max); this.age = new Float32Array(max);
+    this.s0 = new Float32Array(max); this.grow = new Float32Array(max); this.grav = new Float32Array(max);
+    this.drag = new Float32Array(max); this.cool = new Float32Array(max); this.a0 = new Float32Array(max);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('pcolor', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('palpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('psize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
+    this.geo = geo;
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { map: { value: SPRITE }, scale: { value: 500 } },
+      vertexShader: `attribute vec3 pcolor; attribute float palpha; attribute float psize; uniform float scale;
+        varying vec3 vC; varying float vA;
+        void main(){ vC=pcolor; vA=palpha; vec4 mv=modelViewMatrix*vec4(position,1.0);
+          gl_PointSize = psize*scale/max(1.0,-mv.z); gl_Position=projectionMatrix*mv; }`,
+      fragmentShader: `uniform sampler2D map; varying vec3 vC; varying float vA;
+        void main(){ vec4 t=texture2D(map,gl_PointCoord); if(vA<=0.003) discard; gl_FragColor=vec4(vC, t.a*vA); }`,
+      transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    this.points = new THREE.Points(geo, this.mat); this.points.frustumCulled = false;
+    scene.add(this.points);
+  }
+  spawn(x, y, z, vx, vy, vz, life, size, r, g, b, o = {}) {
+    const i = this.i; this.i = (this.i + 1) % this.max;
+    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
+    this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
+    this.col[i * 3] = r; this.col[i * 3 + 1] = g; this.col[i * 3 + 2] = b;
+    this.life[i] = life; this.age[i] = 0; this.s0[i] = size; this.size[i] = size;
+    this.grow[i] = o.grow || 0; this.grav[i] = o.grav || 0; this.drag[i] = o.drag || 0; this.cool[i] = o.cool || 0;
+    this.a0[i] = o.alpha == null ? 1 : o.alpha; this.alpha[i] = this.a0[i];
+  }
+  update(dt) {
+    for (let i = 0; i < this.max; i++) {
+      if (this.age[i] >= this.life[i]) { this.alpha[i] = 0; continue; }
+      this.age[i] += dt;
+      const k = this.age[i] / this.life[i];
+      const d = Math.exp(-this.drag[i] * dt);
+      this.vel[i * 3] *= d; this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * d - this.grav[i] * dt; this.vel[i * 3 + 2] *= d;
+      this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
+      if (this.pos[i * 3 + 1] < 0.3) { this.pos[i * 3 + 1] = 0.3; this.vel[i * 3 + 1] *= -0.25; this.vel[i * 3] *= 1.08; this.vel[i * 3 + 2] *= 1.08; }
+      if (this.cool[i]) { const c = Math.exp(-this.cool[i] * dt); this.col[i * 3 + 1] *= c; this.col[i * 3 + 2] *= c * c; }
+      this.size[i] = this.s0[i] * (1 + this.grow[i] * k);
+      this.alpha[i] = this.a0[i] * Math.pow(1 - k, 1.4);
+    }
+    const a = this.geo.attributes;
+    a.position.needsUpdate = a.pcolor.needsUpdate = a.palpha.needsUpdate = a.psize.needsUpdate = true;
+  }
+  clear() { this.age.fill(1e9); this.alpha.fill(0); }
+}
+const fire = new Particles(5000, true);
+const smoke = new Particles(2200, false);
+const debris = [];
+
+// ======================================================================
+// 介面：關卡分頁、拉桿、按鈕
+// ======================================================================
+const SLIDERS = [
+  { key: 'kp', label: '姿態比例增益 K<sub>p</sub>', min: 1, max: 20, step: 0.1, fmt: v => v.toFixed(1), d: '傾角誤差的回正力道' },
+  { key: 'ki', label: '姿態積分增益 K<sub>i</sub>', min: 0, max: 5, step: 0.05, fmt: v => v.toFixed(2), d: '消除側風、重心偏移造成的穩態誤差' },
+  { key: 'kd', label: '姿態微分增益 K<sub>d</sub>', min: 0.5, max: 15, step: 0.1, fmt: v => v.toFixed(1), d: '角速度阻尼，抑制左右鐘擺震盪' },
+  { key: 'ign', label: '點火高度 Ignition Altitude', min: 60, max: 220, step: 1, fmt: v => v.toFixed(0) + ' m', d: '低於此高度啟動主引擎，執行著陸減速' },
+  { key: 'kx', label: '水平導引增益 K<sub>x</sub>', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2), d: '向塔中心 X = 0 橫向切入的靈敏度' },
+];
+const sliderEls = {};
+// 中間預設值：每個拉桿範圍的中點（對齊步進）
+const MID_DEFAULTS = {};
+for (const sd of SLIDERS) MID_DEFAULTS[sd.key] = +(Math.round((sd.min + sd.max) / 2 / sd.step) * sd.step).toFixed(2);
+(function buildSliders() {
+  const box = $('sliders');
+  for (const sd of SLIDERS) {
+    const w = document.createElement('div'); w.className = 'sl';
+    w.innerHTML = `<div class="top"><label>${sd.label}</label><span class="val"></span></div>
+      <input type="range" min="${sd.min}" max="${sd.max}" step="${sd.step}"><div class="d">${sd.d}　<span style="color:#3f5478">[${sd.min} ~ ${sd.max}]</span></div>`;
+    const inp = w.querySelector('input'), val = w.querySelector('.val');
+    inp.addEventListener('input', () => { params[sd.key] = parseFloat(inp.value); syncSlider(sd.key); updateDerived(); if (sd.key === 'ign') placeIgnLine(); });
+    sliderEls[sd.key] = { inp, val, sd };
+    box.appendChild(w);
+  }
+})();
+function syncSlider(k) {
+  const { inp, val, sd } = sliderEls[k];
+  inp.value = params[k]; val.textContent = sd.fmt(params[k]);
+  inp.style.setProperty('--p', ((params[k] - sd.min) / (sd.max - sd.min) * 100) + '%');
+}
+function setParams(p) { params = Object.assign({}, p); for (const k in sliderEls) syncSlider(k); updateDerived(); placeIgnLine(); }
+
+function updateDerived() {
+  const wn = Math.sqrt(S.CTRL_C * params.kp), zeta = S.CTRL_C * params.kd / (2 * wn);
+  $('dWn').textContent = wn.toFixed(2) + ' rad/s';
+  const z = $('dZeta'); z.textContent = zeta.toFixed(2) + (zeta < 0.3 ? '  欠阻尼' : zeta > 1.2 ? '  過阻尼' : '  良好');
+  z.className = zeta < 0.3 ? 'badc' : zeta > 1.2 ? 'warnc' : 'okc';
+  $('dKvx').textContent = S.kvxOf(params.kx).toFixed(2) + ' °/(m/s)';
+  $('dTau').textContent = (lv.lag * 1000).toFixed(0) + ' ms';
+  const lim = lv.lag * params.kp, ok = params.kd > lim * 1.6;
+  const st = $('dStab');
+  st.textContent = `${params.kd.toFixed(1)} vs ${lim.toFixed(2)}  →  ${params.kd > lim * 1.6 ? '穩定' : params.kd > lim ? '臨界（易震盪）' : '不穩定（發散）'}`;
+  st.className = ok ? 'okc' : params.kd > lim ? 'warnc' : 'badc';
+}
+
+const tabs = $('tabs');
+S.LEVELS.forEach((L, i) => {
+  const b = document.createElement('button');
+  b.innerHTML = `<b>第 ${L.id} 關</b>${L.name}`;
+  b.onclick = () => selectLevel(i);
+  tabs.appendChild(b);
+});
+
+function renderLevelCard() {
+  const m0 = lv.dry + lv.fuel;
+  const fmtM = (kg) => kg >= 1000 ? (kg / 1000).toFixed(kg >= 100000 ? 0 : 1) + ' t' : kg + ' kg';
+  $('lvCard').innerHTML = `<h3>第 ${lv.id} 關 <em>${lv.flip ? '初始姿態 85°' : '初始 X = ' + lv.start.x + ' m'}</em></h3>
+    <div class="lvname">${lv.name}<span class="tag">${lv.tag}</span></div>
+    <div class="lvdesc">${lv.desc}</div>
+    <div class="lvtip">💡 本關重點：${lv.tip}</div>
+    <div class="specs">
+      <div>全長<b>${lv.L} m</b></div><div>直徑<b>${(lv.R * 2).toFixed(1)} m</b></div>
+      <div>起始質量<b>${fmtM(m0)}</b></div><div>推重比<b>${lv.twr.toFixed(1)}</b></div>
+      <div>轉動慣量<b>${(m0 * (lv.L * lv.L / 12) * lv.iFac).toExponential(1)}</b></div><div>側風<b>${lv.windAccel ? '持續 + 陣風' : '無'}</b></div>
+    </div>`;
+}
+
+function selectLevel(i) {
+  levelIdx = i; lv = S.LEVELS[i];
+  [...tabs.children].forEach((b, j) => b.classList.toggle('on', j === i));
+  renderLevelCard();
+  setParams(MID_DEFAULTS);
+  buildRocket(lv);
+  resetSim(false);
+  showToast(`已切換至第 ${lv.id} 關（參數為中間預設值）`);
+}
+
+function resetSim(start) {
+  state = S.createState(lv);
+  acc = 0; catchAnim = null; failFx = null;
+  armAngle = ARM_OPEN; placeArms(armAngle);
+  rocket.group.visible = true;
+  fire.clear(); smoke.clear();
+  for (const d of debris) scene.remove(d.mesh); debris.length = 0;
+  scopeReset();
+  hideResult();
+  running = !!start;
+  $('idleHint').style.display = start ? 'none' : '';
+  if (rocket.group.userData.water) rocket.group.userData.water.scale.y = 1;
+  snapCamera();
+}
+
+$('bStart').onclick = () => resetSim(true);
+$('bSuggest').onclick = () => { setParams(lv.suggest); resetSim(false); showToast('已載入建議調參，按「開始模擬」驗證'); };
+$('bChaos').onclick = () => { setParams(lv.chaos); resetSim(true); showToast('⚠ 低 K_d ＋ 錯誤點火高度：觀察示波器發散'); };
+document.querySelectorAll('#speedSeg button').forEach(b => b.onclick = () => {
+  timeScale = parseFloat(b.dataset.s);
+  document.querySelectorAll('#speedSeg button').forEach(x => x.classList.toggle('on', x === b));
+});
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' && e.code !== 'Space') return;
+  if (e.key === 'Escape' && $('tut')) { closeTutorial(); return; }
+  if ($('tut') && $('tut').classList.contains('show')) return;
+  if (e.code === 'Space') { e.preventDefault(); resetSim(true); }
+  else if (e.key >= '1' && e.key <= '4') selectLevel(+e.key - 1);
+  else if (e.key === 'c' || e.key === 'C') { zoomMul = 1; yaw = 0; pitchOff = 0; }
+});
+
+// 相機互動
+view.addEventListener('wheel', (e) => { e.preventDefault(); zoomMul = clamp(zoomMul * Math.exp(e.deltaY * 0.001), 0.35, 3); }, { passive: false });
+// 觸控／滑鼠：單指拖曳旋轉視角、雙指捏合縮放、雙擊重設
+const ptrs = new Map();
+let drag = null, pinch = null, lastTap = 0;
+function startDrag() {
+  const p = [...ptrs.values()];
+  if (p.length === 1) { drag = { x: p[0].x, y: p[0].y, yaw, pitchOff }; pinch = null; }
+  else if (p.length >= 2) { drag = null; pinch = { d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) || 1, z: zoomMul }; }
+}
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  renderer.domElement.setPointerCapture && renderer.domElement.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (e.pointerType === 'touch' && ptrs.size === 1) {
+    const now = performance.now();
+    if (now - lastTap < 300) { zoomMul = 1; yaw = 0; pitchOff = 0; }
+    lastTap = now;
+  }
+  startDrag();
+});
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && ptrs.size >= 2) {
+    const p = [...ptrs.values()];
+    const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) || 1;
+    zoomMul = clamp(pinch.z * pinch.d / d, 0.35, 3);
+  } else if (drag) {
+    yaw = clamp(drag.yaw - (e.clientX - drag.x) * 0.005, -1.1, 1.1);
+    pitchOff = clamp(drag.pitchOff + (e.clientY - drag.y) * 0.004, -0.15, 0.9);
+  }
+});
+const endPtr = (e) => { ptrs.delete(e.pointerId); if (ptrs.size) startDrag(); else { drag = null; pinch = null; } };
+renderer.domElement.addEventListener('pointerup', endPtr);
+renderer.domElement.addEventListener('pointercancel', endPtr);
+// 觸控裝置的操作提示
+const COARSE = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+if (COARSE) $('idleHint').innerHTML = '調整飛控參數後按 <kbd>開始模擬</kbd>｜單指拖曳旋轉、雙指縮放、點兩下重設視角';
+
+let toastT = 0;
+function showToast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); toastT = 2.6; }
+let bannerT = 0;
+function showBanner(msg, col) { const b = $('banner'); b.textContent = msg; b.style.color = col || ''; b.classList.add('show'); bannerT = 2.2; }
+
+function placeIgnLine() {
+  ignLine.position.set(0, params.ign, -0.5);
+  ignLbl.userData.setText(`點火高度 ${params.ign.toFixed(0)} m`);
+}
+
+// ======================================================================
+// 示波器
+// ======================================================================
+const scope = $('scope'), sctx = scope.getContext('2d');
+const SC_N = 720; // 12 秒
+let scT = new Float32Array(SC_N), scA = new Float32Array(SC_N), scLen = 0, scHead = 0, scTick = 0;
+function scopeReset() { scLen = 0; scHead = 0; scTick = 0; }
+function scopePush() {
+  scT[scHead] = state.thRef * RAD; scA[scHead] = state.th * RAD;
+  scHead = (scHead + 1) % SC_N; scLen = Math.min(SC_N, scLen + 1);
+}
+function drawScope() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = scope.clientWidth, H = scope.clientHeight;
+  if (scope.width !== W * dpr || scope.height !== H * dpr) { scope.width = W * dpr; scope.height = H * dpr; }
+  const g = sctx; g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = '#050a14'; g.fillRect(0, 0, W, H);
+  let mx = 10;
+  for (let i = 0; i < scLen; i++) { const j = (scHead - 1 - i + SC_N) % SC_N; mx = Math.max(mx, Math.abs(scT[j]), Math.abs(scA[j])); }
+  const span = Math.ceil(mx * 1.15 / 5) * 5;
+  const yOf = (v) => H / 2 - v / span * (H / 2 - 8);
+  // 夾取容許帶 ±6°
+  g.fillStyle = 'rgba(61,255,162,0.08)'; g.fillRect(0, yOf(6), W, yOf(-6) - yOf(6));
+  g.strokeStyle = '#13233f'; g.lineWidth = 1;
+  for (let i = 1; i < 12; i++) { const x = W - i * W / 12; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
+  const stepV = span <= 20 ? 5 : span <= 50 ? 10 : 30;
+  g.font = '10px ui-monospace, Menlo, monospace'; g.fillStyle = '#4f6a96';
+  for (let v = -span; v <= span; v += stepV) {
+    const y = yOf(v); g.strokeStyle = v === 0 ? '#3b5584' : '#13233f'; g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke();
+    if (v !== -span) g.fillText((v > 0 ? '+' : '') + v + '°', 4, y - 2);
+  }
+  const plot = (arr, col, w) => {
+    if (scLen < 2) return;
+    g.strokeStyle = col; g.lineWidth = w; g.beginPath();
+    for (let i = 0; i < scLen; i++) {
+      const j = (scHead - scLen + i + SC_N) % SC_N;
+      const x = W - (scLen - 1 - i) * (W / (SC_N - 1));
+      const y = yOf(arr[j]);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.stroke();
+  };
+  plot(scT, '#ffd23f', 1.6);
+  plot(scA, '#3aa8ff', 2);
+  g.fillStyle = '#4f6a96'; g.fillText('−12s', W - 30, H - 4);
+  if (scLen) {
+    const j = (scHead - 1 + SC_N) % SC_N;
+    g.textAlign = 'right'; g.fillStyle = '#ffd23f'; g.fillText(`目標 ${scT[j].toFixed(1)}°`, W - 6, 12);
+    g.fillStyle = '#3aa8ff'; g.fillText(`實際 ${scA[j].toFixed(1)}°`, W - 6, 24); g.textAlign = 'left';
+  }
+}
+
+// ======================================================================
+// 結果視窗
+// ======================================================================
+function showResult(ok) {
+  const r = $('result');
+  if (ok) {
+    const sc = S.score(state, lv);
+    r.className = 'show ok';
+    r.innerHTML = `<div class="grade">${sc.grade}</div><h2>🎯 夾取成功！</h2>
+      <div class="reason">Mechazilla 已鎖定${lv.name}　評分 ${sc.pts}</div>
+      <div class="hint">飛行時間 ${sc.t.toFixed(1)} s，夾取時傾角 ${sc.th.toFixed(1)}°、V<sub>x</sub> ${sc.vx.toFixed(2)} m/s。各項依本關可達到的最佳表現換算分數。</div>
+      <div class="sbreak">${sc.parts.map(p => `<div class="sb"><span class="sk">${p.k}</span><span class="sv">${p.v}</span>
+        <span class="sbar"><i style="width:${(p.pts / p.max * 100).toFixed(0)}%"></i></span><b>${p.pts.toFixed(1)}<small>/${p.max}</small></b></div>`).join('')}
+        <div class="sb tot"><span class="sk">總分</span><span class="sv"></span><span class="sbar"></span><b>${sc.pts}<small>/100</small></b></div></div>
+      <div class="hint" style="margin-top:-4px">等級：S ≥ 80　A ≥ 65　B ≥ 50　C &lt; 50</div>
+      <div id="advBox"></div>
+      <div class="acts"><button class="btn primary small" id="rRetry">↻ 再飛一次</button>${levelIdx < 3 ? '<button class="btn small" id="rNext">下一關 →</button>' : ''}</div>`;
+  } else {
+    const res = state.result;
+    r.className = 'show bad';
+    r.innerHTML = `<h2>💥 任務失敗</h2><div class="reason">${res.reason}</div><div class="hint">${res.hint}</div>
+      <div class="stats">
+        <div class="stat"><span>失效時 V<sub>y</sub></span><b>${state.vy.toFixed(1)} m/s</b></div>
+        <div class="stat"><span>失效時傾角</span><b>${(state.th * RAD).toFixed(1)}°</b></div>
+        <div class="stat"><span>水平偏移 X</span><b>${state.x.toFixed(1)} m</b></div>
+        <div class="stat"><span>最大擺盪角</span><b>${state.maxSwing.toFixed(1)}°</b></div>
+      </div>
+      <div id="advBox"></div>
+      <div class="acts"><button class="btn primary small" id="rRetry">↻ 重試</button><button class="btn small" id="rSug">載入建議調參</button></div>`;
+  }
+  renderAdvice();
+  $('rRetry').onclick = () => nextFlight(() => resetSim(true));
+  if ($('rNext')) $('rNext').onclick = () => nextFlight(() => selectLevel(levelIdx + 1));
+  if ($('rSug')) $('rSug').onclick = () => nextFlight(() => { setParams(lv.suggest); resetSim(true); });
+}
+function hideResult() { $('result').className = ''; }
+
+
+
+// ======================================================================
+// 廣告接口（預設關閉）
+//   設定在頁面最上方的 window.MZ_ADS_CONFIG。provider：
+//     'none'       — 不顯示任何廣告（預設；Steam 版必須用這個）
+//     'mock'       — 顯示假的廣告畫面，用來確認插入時機（網址加 ?ads=mock 也可開啟）
+//     'adsense-h5' — Google AdSense H5 遊戲廣告（Ad Placement API）
+// ======================================================================
+const Ads = (() => {
+  const C = Object.assign({ provider: 'none', adsenseClient: '', test: true, interstitialEvery: 3, rewardForFullAdvice: false }, window.MZ_ADS_CONFIG || {});
+  try { const q = new URLSearchParams(location.search).get('ads'); if (q === 'mock') C.provider = 'mock'; } catch (e) {}
+  let ready = false, busy = false, flightsSinceAd = 0;
+  const pauseGame = () => { Ads._wasRunning = running; running = false; };
+  const resumeGame = () => { running = Ads._wasRunning; };
+
+  function initAdsense() {
+    if (!C.adsenseClient) { console.warn('[Ads] adsense-h5 需要 adsenseClient（ca-pub-…）'); return; }
+    const sc = document.createElement('script');
+    sc.async = true; sc.crossOrigin = 'anonymous';
+    sc.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=' + encodeURIComponent(C.adsenseClient);
+    if (C.test) sc.setAttribute('data-adbreak-test', 'on');
+    sc.setAttribute('data-ad-frequency-hint', '60s');
+    document.head.appendChild(sc);
+    window.adsbygoogle = window.adsbygoogle || [];
+    window.adBreak = window.adConfig = function (o) { window.adsbygoogle.push(o); };
+    window.adConfig({ preloadAdBreaks: 'on', sound: 'off' });
+    ready = true;
+  }
+  function mockShow(label, ms) {
+    return new Promise((res) => {
+      const el = document.createElement('div');
+      el.style.cssText = 'position:fixed;inset:0;z-index:99;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font:600 20px system-ui;gap:10px';
+      el.innerHTML = `<div style="font-size:13px;color:#9ab;letter-spacing:.2em">AD PLACEHOLDER</div><div>📺 ${label}</div><div style="font-size:13px;color:#9ab">（測試用假廣告，${ms / 1000} 秒後關閉）</div>`;
+      document.body.appendChild(el);
+      setTimeout(() => { el.remove(); res(); }, ms);
+    });
+  }
+  if (C.provider === 'adsense-h5') initAdsense();
+  if (C.provider === 'mock') ready = true;
+
+  return {
+    config: C,
+    get enabled() { return C.provider !== 'none' && ready; },
+    // 每完成一次飛行呼叫一次
+    flightDone() { flightsSinceAd++; },
+    // 插頁廣告：只在兩次飛行之間、依頻率上限呼叫；沒有廣告時立即 resolve
+    async interstitial(name) {
+      if (!this.enabled || busy || flightsSinceAd < C.interstitialEvery) return;
+      busy = true; pauseGame();
+      try {
+        if (C.provider === 'mock') await mockShow('插頁廣告：' + name, 2000);
+        else await new Promise((res) => window.adBreak({ type: 'next', name, beforeAd: () => {}, afterAd: () => {}, adBreakDone: () => res() }));
+        flightsSinceAd = 0;
+      } finally { busy = false; resumeGame(); }
+    },
+    // 獎勵型廣告：回傳 true 代表可以給獎勵。沒有廣告可播時也回傳 true，不懲罰玩家
+    get rewardActive() { return this.enabled && C.rewardForFullAdvice; },
+    async rewarded(name) {
+      if (!this.rewardActive || busy) return true;
+      busy = true; pauseGame();
+      try {
+        if (C.provider === 'mock') { await mockShow('獎勵廣告：' + name, 3000); return true; }
+        return await new Promise((res) => {
+          let done = false; const fin = (v) => { if (!done) { done = true; res(v); } };
+          window.adBreak({ type: 'reward', name,
+            beforeAd: () => {}, afterAd: () => {},
+            beforeReward: (showAdFn) => showAdFn(),
+            adDismissed: () => fin(false), adViewed: () => fin(true),
+            adBreakDone: (info) => fin(!(info && info.breakStatus === 'dismissed')) });
+        });
+      } finally { busy = false; resumeGame(); }
+    },
+  };
+})();
+window.MZ_Ads = Ads;
+
+// 從結果畫面開始新的一次飛行（兩次飛行之間是插頁廣告的唯一位置）
+async function nextFlight(fn) {
+  await Ads.interstitial('between-flights');
+  fn();
+}
+
+// ======================================================================
+// 調參顧問（飛行後診斷 + 經模擬驗證的建議）
+// ======================================================================
+function renderAdvice() {
+  const box = $('advBox'); if (!box) return;
+  const diag = S.diagnose(lv, state, params).list;
+  const ok = !!(state.result && state.result.ok);
+  box.innerHTML = `<div class="adv"><h4>🔍 飛行診斷</h4><ul>${diag.map(d => `<li>${d.t}</li>`).join('')}</ul>
+    <div id="advMore"></div>
+    <div class="advbtns" id="advBtns">
+      <span class="advq">${ok ? '想拿更高分？' : '卡住了嗎？'}先看看診斷自己試試，需要時再打開：</span>
+      <button class="btn small" id="advHint">🧭 給我一點提示</button>
+    </div>
+    <div class="advfoot">想了解每個參數的作用？<a href="#" id="openTut">📘 打開調參教學</a></div></div>`;
+  $('openTut').onclick = (e) => { e.preventDefault(); openTutorial(); };
+  let a = null;
+  const getA = () => a || (a = S.advise(lv, params, state));
+  const fmt = (k, v) => k === 'ign' ? (+v).toFixed(0) + ' m' : (+v).toFixed(2).replace(/0$/, '');
+  const dirWord = (c) => c.to > c.from ? '調高' : '調低';
+
+  $('advHint').onclick = () => {
+    const A = getA();
+    const more = $('advMore');
+    if (!A.tips.length) {
+      more.innerHTML = `<div class="tip"><div class="twhy">在目前參數附近微調已經找不到更高分的組合，這組幾乎是局部最佳解了 👏 想挑戰更高分，可以試試大幅改變策略（例如更低的 K<sub>x</sub> 搭配更高的 K<sub>d</sub>）。</div></div>`;
+      $('advBtns').remove(); return;
+    }
+    const t = A.tips[0];
+    const dirs = t.changes.map(c => `<span class="chip">${c.name} <b>${dirWord(c)}</b></span>`).join('');
+    more.innerHTML = `<h4>🧭 提示</h4><div class="tip"><div class="tchips">${dirs}</div><div class="twhy">${t.why}</div>
+      <div class="tfoot"><span>試著自己找出要調多少，再飛一次看看！</span></div></div>`;
+    $('advBtns').innerHTML = `<span class="advq">還是想直接看答案？</span><button class="btn small warn" id="advFull">🔓 顯示完整建議（含數值）</button>`;
+    if (Ads.rewardActive) $('advFull').textContent = '📺 看一則廣告，解鎖完整建議';
+    $('advFull').onclick = async () => {
+      const ok = await Ads.rewarded('full-advice');
+      if (ok) showFull(); else showToast('廣告未看完，完整建議尚未解鎖');
+    };
+  };
+  function showFull() {
+    const A = getA();
+    let h = `<h4>💡 完整調參建議 <em>已用相同條件重飛驗證</em></h4>`;
+    A.tips.forEach((t, i) => {
+      const chips = t.changes.map(c => `<span class="chip">${c.name} <s>${fmt(c.k, c.from)}</s> → <b>${fmt(c.k, c.to)}</b></span>`).join('');
+      const pred = A.base == null ? `預估：<b class="okc">成功夾取</b>，${t.pts} 分（${t.grade}）` : `預估：${A.base} → <b class="okc">${t.pts} 分（${t.grade}）</b>`;
+      h += `<div class="tip"><div class="tchips">${chips}</div><div class="twhy">${t.why}</div>
+        <div class="tfoot"><span>${pred}</span><button class="btn small tapply" data-i="${i}">套用並重飛</button></div></div>`;
+    });
+    $('advMore').innerHTML = h;
+    $('advBtns').remove();
+    $('advMore').querySelectorAll('.tapply').forEach(b => b.onclick = () => {
+      const t = A.tips[+b.dataset.i]; nextFlight(() => { setParams(t.params); resetSim(true); });
+      showToast('已套用建議：' + t.changes.map(c => `${c.name} → ${fmt(c.k, c.to)}`).join('，'));
+    });
+  }
+}
+
+// ======================================================================
+// 教學視窗
+// ======================================================================
+function stepResponseSVG(zeta, wn, col, label) {
+  const W = 150, H = 70, pts = [];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60 * 6;
+    let y;
+    if (zeta < 1) { const wd = wn * Math.sqrt(1 - zeta * zeta); y = 1 - Math.exp(-zeta * wn * t) * (Math.cos(wd * t) + zeta / Math.sqrt(1 - zeta * zeta) * Math.sin(wd * t)); }
+    else { y = 1 - Math.exp(-wn * t / (zeta * 1.6)) * (1 + wn * t / (zeta * 1.6)); }
+    pts.push(`${(i / 60 * W).toFixed(1)},${(H - 8 - y * (H - 26)).toFixed(1)}`);
+  }
+  const ty = H - 8 - (H - 26);
+  return `<figure><svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+    <rect width="${W}" height="${H}" rx="6" fill="#050a14"/>
+    <line x1="0" x2="${W}" y1="${ty}" y2="${ty}" stroke="#ffd23f" stroke-width="1.5"/>
+    <polyline points="${pts.join(' ')}" fill="none" stroke="#3aa8ff" stroke-width="2"/></svg>
+    <figcaption style="color:${col}">${label}</figcaption></figure>`;
+}
+function buildTutorial() {
+  const el = document.createElement('div'); el.id = 'tut';
+  el.innerHTML = `<div class="tbox">
+    <button class="tclose" id="tutClose">✕</button>
+    <h2>📘 調參教學：如何讓筷子穩穩夾住火箭</h2>
+    <p class="lead">火箭全程由 <b>GNC 自動駕駛</b>飛行，你不直接操縱它。你的工作是調整自動駕駛的參數：參數好，它飛得又穩又省；參數差，它會晃、會浪費燃料，甚至失控解體。</p>
+
+    <h3>① 三層自動控制</h3>
+    <div class="layers">
+      <div><b>垂直減速</b><span>依剩餘高度算出「現在該多快」，自動調油門。<br>你能調：<i>點火高度</i></span></div>
+      <div><b>水平導引</b><span>看離塔中心多遠，算出「該傾斜幾度」。<br>你能調：<i>K<sub>x</sub></i></span></div>
+      <div><b>姿態 PID</b><span>偏轉噴嘴讓機身轉到目標角度。<br>你能調：<i>K<sub>p</sub>、K<sub>i</sub>、K<sub>d</sub></i></span></div>
+    </div>
+
+    <h3>② 每個參數調太大／太小的症狀</h3>
+    <table>
+      <tr><th>參數</th><th>太小</th><th>太大</th></tr>
+      <tr><td>K<sub>p</sub> 比例</td><td>藍線慢吞吞跟不上黃線</td><td>衝過頭（超調）、噴嘴常打到 ±18° 極限</td></tr>
+      <tr><td>K<sub>i</sub> 積分</td><td>有側風時藍線一直偏在黃線旁邊（穩態誤差）</td><td>慢慢來回漂移（積分飽和）</td></tr>
+      <tr><td>K<sub>d</sub> 微分</td><td>左右鐘擺擺盪，嚴重時發散解體</td><td>反應遲鈍，追蹤誤差變大</td></tr>
+      <tr><td>點火高度</td><td>煞不住：下降速度過快、撞機械臂</td><td>空中低油門等待，浪費燃料</td></tr>
+      <tr><td>K<sub>x</sub> 導引</td><td>對不準塔中心</td><td>要求大傾角，箭身甩來甩去</td></tr>
+    </table>
+
+    <h3>③ 看懂示波器（黃線＝目標傾角、藍線＝實際傾角）</h3>
+    <div class="figs">
+      ${stepResponseSVG(0.12, 3, '#ff4d6a', '欠阻尼：來回擺盪 → 加 K<sub>d</sub>')}
+      ${stepResponseSVG(0.75, 3, '#3dffa2', '剛好：快速貼上、幾乎不過衝')}
+      ${stepResponseSVG(2.2, 1.2, '#ffb02e', '過阻尼／太弱：拖很久 → 加 K<sub>p</sub>')}
+    </div>
+    <p class="note">右側「閉迴路分析」會即時算出阻尼比 ζ：<b class="okc">0.5～1.0</b> 通常最好；低於 0.3 會明顯擺盪。另外要滿足穩定判據 <b>K<sub>d</sub> &gt; τ·K<sub>p</sub></b>（τ 是噴嘴反應延遲），否則一定發散。</p>
+
+    <h3>④ 推薦的調參步驟</h3>
+    <ol>
+      <li><b>先求活下來：</b>把點火高度拉高（180～200 m），確定煞得住。</li>
+      <li><b>調姿態：</b>K<sub>i</sub> 先設 0。K<sub>p</sub> 設中等，逐步加大 K<sub>d</sub>，直到示波器藍線不再來回擺盪。</li>
+      <li><b>調導引：</b>如果擺盪角很大，先<b>降低 K<sub>x</sub></b>；如果最後對不準塔中心，再小幅提高。</li>
+      <li><b>消除偏差：</b>有側風（第 3 關）時，加一點 K<sub>i</sub>，讓藍線回到黃線上。</li>
+      <li><b>追求高分：</b>每次降低 5～10 m 點火高度省燃料，直到出現「引擎全開仍追不上煞車曲線」為止。</li>
+    </ol>
+
+    <h3>⑤ 評分（滿分 100）</h3>
+    <p class="note">燃料剩餘 25、姿態追蹤誤差 25、最大擺盪角 25、著陸速度（目標 −1.5 m/s）15、水平對準 10。前三項依「本關可達到的最佳表現」換算，所以每關都有機會拿 S。<br>每次飛行結束後，結果視窗會列出<b>飛行診斷</b>，並用同樣的條件<b>重飛驗證</b>幾組微調，只推薦真的能提高分數的改法。</p>
+    <div style="text-align:center;margin-top:14px"><button class="btn primary" id="tutGo" style="padding:9px 28px">開始調參 🚀</button></div>
+  </div>`;
+  view.appendChild(el);
+  el.addEventListener('click', (e) => { if (e.target === el) closeTutorial(); });
+  $('tutClose').onclick = closeTutorial; $('tutGo').onclick = closeTutorial;
+}
+function openTutorial() { if (!$('tut')) buildTutorial(); $('tut').classList.add('show'); }
+function closeTutorial() { $('tut').classList.remove('show'); try { localStorage.setItem('mz_tut_seen', '1'); } catch (e) {} }
+$('bTut').onclick = openTutorial;
+
+// ======================================================================
+// 事件與特效
+// ======================================================================
+function handleEvents() {
+  while (state.events.length) {
+    const ev = state.events.shift();
+    if (ev === 'ignite') showBanner(lv.flip ? '🔥 主引擎點火 — 執行 FLIP 翻轉' : '🔥 主引擎點火 — 著陸減速燃燒');
+    else if (ev === 'flipdone') showBanner('✔ 翻轉完成 — 切換精準導引');
+    else if (ev === 'final') showBanner('進入最終進場區（< 35 m）θ → 0°', '#9fe8ff');
+    else if (ev === 'fuelout') showBanner('⚠ 燃料耗盡！', '#ff8aa0');
+    else if (ev === 'caught') {
+      Ads.flightDone();
+      catchAnim = { t: 0, x0: state.x, y0: state.y, th0: state.th };
+      showBanner('🦾 MECHAZILLA 夾取！', '#3dffa2');
+      setTimeout(() => showResult(true), 1100);
+    } else if (ev === 'fail') {
+      Ads.flightDone();
+      explode();
+      setTimeout(() => showResult(false), 1300);
+    }
+  }
+}
+
+function explode() {
+  const g = rocket.group; g.position.set(state.x, state.y, 0); const p = g.position.clone();
+  g.visible = false;
+  failFx = { t: 0, x: p.x, y: p.y, shells: 7, next: 0.15, shake: 1 };
+  const sc = Math.max(1, lv.R);
+  for (let i = 0; i < 700; i++) {
+    const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, sp = (8 + Math.random() * 34) * Math.sqrt(sc);
+    const s = Math.sqrt(1 - u * u);
+    const h = Math.random();
+    fire.spawn(p.x + (Math.random() - 0.5) * lv.L * 0.4 * Math.sin(-state.th), p.y + (Math.random() - 0.5) * lv.L * 0.6, (Math.random() - 0.5) * 2,
+      s * Math.cos(a) * sp + state.vx * 0.4, u * sp + state.vy * 0.3, s * Math.sin(a) * sp,
+      0.6 + Math.random() * 1.2, (2.5 + Math.random() * 4) * sc, 1, 0.55 + h * 0.4, 0.15 + h * 0.2, { drag: 1.4, grow: 1.5, cool: 1.6, grav: 3 });
+  }
+  for (let i = 0; i < 260; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 3 + Math.random() * 10;
+    const c = 0.12 + Math.random() * 0.12;
+    smoke.spawn(p.x, p.y, 0, Math.cos(a) * sp, 2 + Math.random() * 6, Math.sin(a) * sp, 3 + Math.random() * 3, (6 + Math.random() * 6) * sc, c, c, c * 1.05, { drag: 0.7, grow: 2.5, alpha: 0.75, grav: -1.2 });
+  }
+  const mats = [new THREE.MeshStandardMaterial({ color: 0x8a8f96, metalness: 0.7, roughness: 0.5 }), new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.8 })];
+  for (let i = 0; i < 22; i++) {
+    const s = (0.3 + Math.random() * 1.1) * sc;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(s * (1 + Math.random() * 2), s * 0.3, s), mats[i % 2]);
+    m.position.copy(p); m.castShadow = true; scene.add(m);
+    debris.push({ mesh: m, v: new THREE.Vector3((Math.random() - 0.5) * 40, Math.random() * 30 + state.vy * 0.3, (Math.random() - 0.5) * 30), w: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8) });
+  }
+}
+
+function fireworkShell(x, y) {
+  const hue = Math.random();
+  const col = new THREE.Color().setHSL(hue, 1, 0.6);
+  const col2 = new THREE.Color().setHSL((hue + 0.15) % 1, 1, 0.7);
+  for (let i = 0; i < 180; i++) {
+    const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, sp = 16 + Math.random() * 10;
+    const s = Math.sqrt(1 - u * u);
+    const c = i % 3 ? col : col2;
+    fire.spawn(x, y, 0, s * Math.cos(a) * sp, u * sp, s * Math.sin(a) * sp, 1.3 + Math.random() * 0.9, 1.4 + Math.random(), c.r, c.g, c.b, { drag: 1.2, grav: 6 });
+  }
+}
+
+// ======================================================================
+// 視覺更新
+// ======================================================================
+const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
+function updateVisuals(dt) {
+  const g = rocket.group;
+  // 火箭位姿
+  if (catchAnim) {
+    catchAnim.t += dt;
+    const k = 1 - Math.pow(1 - Math.min(1, catchAnim.t / 0.9), 3);
+    const bounce = catchAnim.t > 0.5 && catchAnim.t < 1.4 ? Math.sin((catchAnim.t - 0.5) / 0.9 * Math.PI * 2) * 0.25 * (1 - (catchAnim.t - 0.5) / 0.9) : 0;
+    g.position.set(lerp(catchAnim.x0, 0, k), lerp(catchAnim.y0, 48, k) + bounce, 0);
+    g.rotation.z = -lerp(catchAnim.th0, 0, k);
+    armAngle = ARM_OPEN * (1 - (1 - Math.pow(1 - Math.min(1, catchAnim.t / 0.55), 2)));
+    placeArms(armAngle);
+    if (catchAnim.t < 0.6) for (let i = 0; i < 4; i++) {
+      const sx = (Math.random() < 0.5 ? -1 : 1) * (lv.R + 0.8);
+      smoke.spawn(sx, 48 + Math.random(), Math.random() * 2 - 1, sx * 0.8, Math.random() * 2, Math.random() * 2 - 1, 1.2, 1.5, 0.85, 0.88, 0.92, { grow: 3, drag: 1.5, alpha: 0.6 });
+    }
+  } else if (!failFx) {
+    g.position.set(state.x, state.y, 0);
+    g.rotation.z = -state.th;
+  }
+  rocket.gimbal.rotation.z = -state.delta;
+  // 栅格翼 / 襟翼 偏轉動畫
+  const finVis = clamp(state.finA / 0.6, -1, 1);
+  for (let i = 0; i < g.userData.fins.length; i++) g.userData.fins[i].children[0].rotation.y = finVis * 0.5 * (i % 2 ? 1 : -1);
+  if (g.userData.flaps) {
+    const belly = Math.abs(state.th) > 30 * DEG && !state.done;
+    for (const f of g.userData.flaps) f.piv.rotation.x = f.sz * (belly ? 0.15 + finVis * 0.35 : -0.55 + finVis * 0.2);
+  }
+  if (g.userData.water) { const ws = Math.max(0.03, state.fuel / lv.fuel); g.userData.water.scale.y = ws; g.userData.water.position.y = g.userData.waterY0 + g.userData.waterH * ws / 2; }
+
+  // 引擎火焰
+  const thr = (catchAnim || failFx) ? 0 : state.throttle;
+  const on = thr > 0.01;
+  rocket.plume.visible = rocket.core.visible = on;
+  if (on) {
+    const flick = 0.85 + Math.random() * 0.3;
+    const plen = lv.L * (0.25 + 0.55 * thr) * flick;
+    rocket.plume.scale.set(1 + thr * 0.6, plen, 1 + thr * 0.6); rocket.plume.position.y = rocket.exitY - plen / 2;
+    rocket.core.scale.set(1, plen * 0.45, 1); rocket.core.position.y = rocket.exitY - plen * 0.225;
+    rocket.plume.material.opacity = 0.55 + thr * 0.35;
+    // 粒子尾焰
+    rocket.gimbal.updateMatrixWorld();
+    tmpV.set(0, rocket.exitY, 0); rocket.gimbal.localToWorld(tmpV);
+    const phi = state.th + state.delta;
+    const ex = -Math.sin(phi), ey = -Math.cos(phi);
+    const n = Math.ceil((6 + 18 * thr) * Math.min(2, dt * 60) * Math.max(0.5, timeScale));
+    const rs = lv.id === 1 ? 0.3 : lv.id === 3 ? 1.6 : 1;
+    for (let i = 0; i < n; i++) {
+      const sp = (30 + 70 * thr) * (0.7 + Math.random() * 0.5) * Math.sqrt(rs);
+      const jx = (Math.random() - 0.5) * 0.25, jz = (Math.random() - 0.5) * 0.25;
+      const hot = Math.random();
+      fire.spawn(tmpV.x + (Math.random() - 0.5) * rs, tmpV.y, (Math.random() - 0.5) * rs,
+        (ex + jx) * sp + state.vx, (ey + jx * 0.3) * sp + state.vy, jz * sp,
+        0.25 + Math.random() * 0.3, (1.2 + thr * 2.2) * rs * (0.7 + hot * 0.6), 1, 0.75 + hot * 0.25, 0.4 + hot * 0.4, { drag: 2.2, grow: 2.4, cool: 4.5 });
+    }
+    // 地面揚塵 / 煙
+    const bottomY = state.y - lv.pinFrac * lv.L;
+    const dist = bottomY;
+    if (Math.random() < 0.6 * thr) {
+      const c = 0.55 + Math.random() * 0.2;
+      smoke.spawn(tmpV.x + ex * 4, tmpV.y + ey * 4, (Math.random() - 0.5) * 3, ex * 8 + (Math.random() - 0.5) * 4, ey * 8, (Math.random() - 0.5) * 4, 2.5, 2.5 * rs, c, c, c, { grow: 4, drag: 1.2, alpha: 0.35 * thr });
+    }
+    if (dist < 70) {
+      const k = (1 - dist / 70) * thr;
+      for (let i = 0; i < 3 * k * 3; i++) {
+        const a = Math.random() * Math.PI * 2, sp = 15 + Math.random() * 25;
+        const c = 0.6 + Math.random() * 0.15;
+        smoke.spawn(tmpV.x + (dist * Math.tan(phi)) * 0, 1, 0, Math.cos(a) * sp, 1 + Math.random() * 3, Math.sin(a) * sp, 2.4, 4 * rs, c, c * 0.95, c * 0.88, { grow: 3, drag: 1.1, alpha: 0.5 * k });
+      }
+    }
+    engineLight.position.copy(tmpV).addScaledVector(tmpV2.set(ex, ey, 0.6), 3);
+    engineLight.intensity = (2 + 4 * thr) * (0.85 + Math.random() * 0.3) * (lv.id === 1 ? 0.5 : 1.4);
+  } else engineLight.intensity *= 0.85;
+
+  // 爆炸與煙火
+  if (failFx) {
+    failFx.t += dt;
+    if (failFx.shells > 0 && failFx.t > failFx.next) {
+      fireworkShell(failFx.x + (Math.random() - 0.5) * 50, Math.max(25, failFx.y) + 20 + Math.random() * 40);
+      failFx.shells--; failFx.next += 0.22 + Math.random() * 0.25;
+    }
+    if (failFx.t < 1.2 && Math.random() < 0.5) {
+      const c = 0.2; smoke.spawn(failFx.x + (Math.random() - 0.5) * 6, failFx.y, 0, (Math.random() - 0.5) * 4, 4, (Math.random() - 0.5) * 4, 3, 8, c, c, c, { grow: 2, alpha: 0.6, grav: -1 });
+    }
+    failFx.shake *= Math.exp(-dt * 2);
+  }
+  for (const d of debris) {
+    d.v.y -= 9.81 * dt; d.mesh.position.addScaledVector(d.v, dt);
+    d.mesh.rotation.x += d.w.x * dt; d.mesh.rotation.y += d.w.y * dt; d.mesh.rotation.z += d.w.z * dt;
+    if (d.mesh.position.y < 0.3) { d.mesh.position.y = 0.3; d.v.y *= -0.3; d.v.x *= 0.6; d.v.z *= 0.6; d.w.multiplyScalar(0.6); }
+  }
+  fire.update(dt); smoke.update(dt);
+
+  // 警示燈
+  tower.userData.beacon.material.color.setHex((performance.now() / 600 | 0) % 2 ? 0xff2233 : 0x330508);
+  // 高度刻度跟隨相機
+  for (const l of altLabels.children) l.position.x = camLook.x - 30;
+  ignLbl.position.set(camLook.x + 26, params.ign + 2.6, 0);
+}
+
+// 相機平滑跟隨與自動縮放
+const camTarget = new THREE.Vector3(), lookTarget = new THREE.Vector3();
+function computeCam() {
+  let fx, fy;
+  if (failFx) { fx = failFx.x; fy = Math.max(30, failFx.y); }
+  else { const p = rocket.group.position; fx = p.x; fy = p.y; }
+  const near = clamp(1 - (fy - 48) / 170, 0, 1);
+  const base = Math.max(lv.L * 1.9 + 26, 50);
+  let dist = lerp(base * 3.4, base * 1.3, near * near * (3 - 2 * near));
+  if (catchAnim) dist = base * 1.15;
+  if (failFx) dist = Math.max(dist, 110);
+  dist *= zoomMul;
+  const lx = lerp(fx, fx * 0.55, near), ly = lerp(fy, fy * 0.62 + 48 * 0.38, near);
+  lookTarget.set(lx, ly, 0);
+  const az = 0.22 + yaw, el = 0.1 + pitchOff;
+  camTarget.set(lx + Math.sin(az) * dist * Math.cos(el), Math.max(3, ly + Math.sin(el) * dist), Math.cos(az) * dist * Math.cos(el));
+}
+function snapCamera() { computeCam(); camera.position.copy(camTarget); camLook.copy(lookTarget); }
+function updateCamera(dt) {
+  computeCam();
+  const k = 1 - Math.exp(-dt * 3.2);
+  camera.position.lerp(camTarget, k); camLook.lerp(lookTarget, 1 - Math.exp(-dt * 5));
+  camera.lookAt(camLook);
+  if (failFx && failFx.shake > 0.02) {
+    camera.position.x += (Math.random() - 0.5) * failFx.shake * 2.5;
+    camera.position.y += (Math.random() - 0.5) * failFx.shake * 2.5;
+  }
+  sun.target.position.set(clamp(camLook.x, -60, 60), 0, 0);
+  sun.position.set(sun.target.position.x - 160, 220, 180);
+}
+
+// ======================================================================
+// HUD
+// ======================================================================
+function setV(id, txt, cls) { const e = $(id); e.textContent = txt; e.className = 'v' + (cls ? ' ' + cls : ''); }
+function updateHUD() {
+  const s = state, C = S.CATCH, dy = s.y - 48, thd = s.th * RAD;
+  $('tTime').textContent = `T+${s.t.toFixed(1)}s`;
+  setV('tAlt', s.y.toFixed(1) + ' m');
+  setV('tDy', (dy >= 0 ? '+' : '') + dy.toFixed(1) + ' m', Math.abs(dy) < C.dy ? 'good' : '');
+  setV('tVy', s.vy.toFixed(2) + ' m/s', Math.abs(s.vy) < C.vy ? 'good' : Math.abs(s.vy) > 15 && dy < 40 ? 'bad' : 'warn');
+  setV('tVx', s.vx.toFixed(2) + ' m/s', Math.abs(s.vx) < C.vx ? 'good' : 'warn');
+  setV('tX', s.x.toFixed(2) + ' m', Math.abs(s.x) < C.dx ? 'good' : 'warn');
+  setV('tTh', thd.toFixed(1) + '°', Math.abs(thd) < C.th ? 'good' : Math.abs(thd) > 30 && !(lv.flip && (s.phase === 'BELLY' || s.phase === 'FLIP')) ? 'bad' : 'warn');
+  const fp = s.fuel / lv.fuel * 100;
+  setV('tFuel', fp.toFixed(1) + ' %', fp < 15 ? 'bad' : fp < 35 ? 'warn' : '');
+  $('tFuelBar').style.width = fp + '%';
+  const ph = !running && !s.done ? 'IDLE' : s.phase;
+  const tag = $('phaseTag'); tag.textContent = 'GNC 階段：' + PHASE_NAME[ph];
+  tag.style.color = ph === 'CAUGHT' ? '#3dffa2' : ph === 'FAILED' ? '#ff4d6a' : '';
+  tag.style.borderColor = ph === 'CAUGHT' ? 'rgba(61,255,162,.5)' : ph === 'FAILED' ? 'rgba(255,77,106,.5)' : '';
+  // GNC 輸出
+  const thr = (catchAnim || failFx) ? 0 : s.throttle;
+  $('mThr').textContent = (thr * 100).toFixed(0) + '%'; $('mThrBar').style.width = (thr * 100) + '%';
+  const dd = s.delta * RAD; $('mDel').textContent = (dd >= 0 ? '+' : '') + dd.toFixed(1) + '°';
+  setCenterBar('mDelBar', dd / 18);
+  $('mFin').textContent = s.finA.toFixed(2) + ' rad/s²'; setCenterBar('mFinBar', s.finA / 1.2);
+  $('mVref').textContent = s.lit ? `${s.vRefNow.toFixed(1)} / ${s.vy.toFixed(1)} m/s` : '未點火';
+}
+function setCenterBar(id, f) {
+  f = clamp(f, -1, 1); const e = $(id);
+  if (f >= 0) { e.style.left = '50%'; e.style.width = (f * 50) + '%'; } else { e.style.left = (50 + f * 50) + '%'; e.style.width = (-f * 50) + '%'; }
+}
+
+// ======================================================================
+// 主迴圈（固定步長 dt = 1/60 s）
+// ======================================================================
+function resize() {
+  const w = view.clientWidth, h = view.clientHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const sc = h / (2 * Math.tan(camera.fov * DEG / 2));
+  fire.mat.uniforms.scale.value = smoke.mat.uniforms.scale.value = sc * 0.5;
+}
+window.addEventListener('resize', resize);
+
+let last = performance.now(), hudTick = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (running && !state.done) {
+    acc += dt * timeScale;
+    let n = 0;
+    while (acc >= S.DT && n < 12) {
+      S.step(state, lv, params); scopePush(); handleEvents();
+      acc -= S.DT; n++;
+      if (state.done) break;
+    }
+  }
+  const vdt = dt * (running ? Math.min(1, timeScale) : 1);
+  updateVisuals(vdt);
+  updateCamera(dt);
+  if (toastT > 0 && (toastT -= dt) <= 0) $('toast').classList.remove('show');
+  if (bannerT > 0 && (bannerT -= dt) <= 0) $('banner').classList.remove('show');
+  if (++hudTick % 2 === 0) { updateHUD(); drawScope(); }
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+// 初始化
+resize();
+selectLevel(0);
+updateHUD(); drawScope();
+requestAnimationFrame(frame);
+let seenTut = false; try { seenTut = !!localStorage.getItem('mz_tut_seen'); } catch (e) {}
+if (!seenTut) setTimeout(openTutorial, 400);
+})();
+
+</script>
+<script>
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>

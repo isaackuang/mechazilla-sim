@@ -1,0 +1,8 @@
+services:
+  web:
+    build: .
+    image: mechazilla-app
+    container_name: mechazilla-app
+    ports:
+      - "${PORT:-8080}:80"
+    restart: unless-stopped

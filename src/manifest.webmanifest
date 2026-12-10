@@ -1,0 +1,17 @@
+{
+  "name": "Mechazilla 筷子夾火箭 · GNC 飛控模擬器",
+  "short_name": "筷子夾火箭",
+  "description": "SpaceX 筷子夾火箭與飛控 PID 調參模擬器",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#070b14",
+  "theme_color": "#070b14",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
