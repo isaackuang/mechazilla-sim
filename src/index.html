@@ -1487,7 +1487,10 @@ window.addEventListener('keydown', (e) => {
 });
 
 // 相機互動
-view.addEventListener('wheel', (e) => { e.preventDefault(); zoomMul = clamp(zoomMul * Math.exp(e.deltaY * 0.001), 0.35, 3); }, { passive: false });
+view.addEventListener('wheel', (e) => {
+  // 滾輪落在教學視窗或結果畫面上時，交給瀏覽器捲動那個視窗，不縮放背景
+  if (e.target.closest('#tut, #result')) return;
+  e.preventDefault(); zoomMul = clamp(zoomMul * Math.exp(e.deltaY * 0.001), 0.35, 3); }, { passive: false });
 // 觸控／滑鼠：單指拖曳旋轉視角、雙指捏合縮放、雙擊重設
 const ptrs = new Map();
 let drag = null, pinch = null, lastTap = 0;
