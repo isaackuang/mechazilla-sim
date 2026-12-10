@@ -840,6 +840,129 @@ function makeLabel(text, color = '#9fd8ff', h = 4, bg = 'rgba(6,12,24,0.55)') {
 }
 
 // ======================================================================
+// 食物造型工具：程式產生的紋理（每種只產生一次、≤ 512px，不載入任何外部資源）與幾何工具
+// ======================================================================
+const TEXC = {};
+function canvasTex(key, w, h, draw, repeat) {
+  if (TEXC[key]) return TEXC[key];
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h, mulberry(key.length * 977 + w));
+  const t = new THREE.CanvasTexture(c);
+  t.encoding = THREE.sRGBEncoding; t.anisotropy = 4;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
+  return (TEXC[key] = t);
+}
+const TEX = {
+  // 汽水瓶標籤：彩色底 + FIZZ + 氣泡（繞瓶身一圈，文字重複兩次）
+  label: () => canvasTex('label', 512, 128, (g, w, h, rnd) => {
+    const gr = g.createLinearGradient(0, 0, w, 0);
+    gr.addColorStop(0, '#e8312f'); gr.addColorStop(0.5, '#ff8a00'); gr.addColorStop(1, '#e8312f');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#fff3c4'; g.fillRect(0, 10, w, 5); g.fillRect(0, h - 15, w, 5);
+    for (let i = 0; i < 26; i++) {
+      g.beginPath(); g.arc(rnd() * w, 20 + rnd() * (h - 40), 3 + rnd() * 9, 0, Math.PI * 2);
+      g.strokeStyle = 'rgba(255,255,255,0.75)'; g.lineWidth = 2.5; g.stroke();
+    }
+    g.font = 'italic 900 64px system-ui, -apple-system, "Segoe UI", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const x of [w * 0.25, w * 0.75]) {
+      g.lineWidth = 8; g.strokeStyle = '#8c1010'; g.strokeText('FIZZ', x, h / 2 + 3);
+      g.fillStyle = '#ffffff'; g.fillText('FIZZ', x, h / 2 + 3);
+    }
+  }),
+  // 瓦楞紙板
+  card: () => canvasTex('card', 64, 64, (g, w, h) => {
+    g.fillStyle = '#c9a476'; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 8) { g.fillStyle = 'rgba(120,80,40,0.28)'; g.fillRect(x, 0, 3, h); g.fillStyle = 'rgba(255,240,210,0.18)'; g.fillRect(x + 4, 0, 2, h); }
+  }, [2, 2]),
+  // 竹身：每一節上下兩端（靠竹節處）較深，加上細縱紋
+  bamboo: () => canvasTex('bamboo', 64, 256, (g, w, h, rnd) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0, '#7f963a'); gr.addColorStop(0.12, '#a9c05c'); gr.addColorStop(0.5, '#bccd6c');
+    gr.addColorStop(0.88, '#a9c05c'); gr.addColorStop(1, '#7f963a');
+    g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(90,110,30,${0.08 + rnd() * 0.12})`; g.fillRect(rnd() * w, 0, 1 + rnd() * 1.5, h); }
+  }, [3, 1]),
+  // 鑄鐵：淺灰雜訊（乘上材質的深色後變成細微使用痕跡）
+  iron: () => canvasTex('iron', 256, 256, (g, w, h, rnd) => {
+    g.fillStyle = '#d2d2d2'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2200; i++) { const v = 150 + (rnd() * 105 | 0); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); }
+    g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = 1;
+    for (let i = 0; i < 18; i++) { const x = rnd() * w, y = rnd() * h, a = rnd() * Math.PI; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * (10 + rnd() * 30), y + Math.sin(a) * (10 + rnd() * 30)); g.stroke(); }
+  }, [3, 4]),
+  // 鬆餅：淺金黃底 + 不規則焦糖斑點；belly 是焦黃面（較深、斑點更密）
+  pancake: () => canvasTex('pancake', 512, 512, (g, w, h, rnd) => pancakeDraw(g, w, h, rnd, '#e8b860', '#f3cf80', 'rgba(176,104,38,', 160)),
+  belly: () => canvasTex('belly', 512, 512, (g, w, h, rnd) => pancakeDraw(g, w, h, rnd, '#9c5a24', '#b06c2e', 'rgba(92,44,12,', 520)),
+  // 木紋（塔身、滑座、鉸鏈、鍋鏟木柄）
+  wood: () => canvasTex('wood', 128, 512, (g, w, h, rnd) => {
+    g.fillStyle = '#b98149'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 34; i++) {
+      const x0 = rnd() * w, amp = 2 + rnd() * 5, ph = rnd() * 6, dark = rnd() < 0.6;
+      g.strokeStyle = dark ? `rgba(110,62,26,${0.25 + rnd() * 0.3})` : `rgba(235,190,130,${0.2 + rnd() * 0.2})`;
+      g.lineWidth = 1 + rnd() * 2.5; g.beginPath();
+      for (let y = 0; y <= h; y += 8) { const x = x0 + Math.sin(y / 60 + ph) * amp; y ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke();
+    }
+  }, [1, 6]),
+  // 青花瓷：白底藍色花紋（筷架頂蓋、大碗）
+  porcTop: () => canvasTex('porcTop', 256, 256, porcelainDraw, [0.22, 0.22]),
+  porcBowl: () => canvasTex('porcBowl', 256, 256, porcelainDraw, [5, 2]),
+};
+function pancakeDraw(g, w, h, rnd, base, light, spot, n) {
+  g.fillStyle = base; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 40; i++) { g.fillStyle = light; g.globalAlpha = 0.25; g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 20 + rnd() * 50, 12 + rnd() * 30, rnd() * 3, 0, Math.PI * 2); g.fill(); }
+  g.globalAlpha = 1;
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = spot + (0.25 + rnd() * 0.5) + ')';
+    g.beginPath(); g.ellipse(rnd() * w, rnd() * h, 2 + rnd() * 9, 1.5 + rnd() * 6, rnd() * 3, 0, Math.PI * 2); g.fill();
+  }
+}
+function porcelainDraw(g, w, h, rnd) {
+  g.fillStyle = '#f3f5f8'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#2d4f9e'; g.fillStyle = '#2d4f9e'; g.lineWidth = 4;
+  for (const y of [18, h - 18]) { g.beginPath(); for (let x = 0; x <= w; x += 4) { const yy = y + Math.sin(x / 16) * 6; x ? g.lineTo(x, yy) : g.moveTo(x, yy); } g.stroke(); }
+  for (let i = 0; i < 5; i++) {   // 小花：五瓣
+    const cx = 30 + rnd() * (w - 60), cy = 55 + rnd() * (h - 110), r = 10 + rnd() * 12;
+    for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; g.beginPath(); g.ellipse(cx + Math.cos(a) * r, cy + Math.sin(a) * r, r * 0.55, r * 0.35, a, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = '#f3f5f8'; g.beginPath(); g.arc(cx, cy, r * 0.35, 0, Math.PI * 2); g.fill(); g.fillStyle = '#2d4f9e';
+  }
+}
+// 把多個幾何體合併成一個（減少 mesh 數量）
+function mergeGeos(list) {
+  const keys = ['position', 'normal', 'uv'], out = { position: [], normal: [], uv: [] };
+  for (const g0 of list) {
+    const g = g0.index ? g0.toNonIndexed() : g0;
+    for (const k of keys) { const a = g.getAttribute(k).array; for (let i = 0; i < a.length; i++) out[k].push(a[i]); }
+  }
+  const m = new THREE.BufferGeometry();
+  m.setAttribute('position', new THREE.Float32BufferAttribute(out.position, 3));
+  m.setAttribute('normal', new THREE.Float32BufferAttribute(out.normal, 3));
+  m.setAttribute('uv', new THREE.Float32BufferAttribute(out.uv, 2));
+  return m;
+}
+// 鍋鏟輪廓：X = 寬（置中）、Y = 長 0..len；neck 以下是窄頸，鏟面有 3 道長孔
+function spatulaGeo(len, wid, neck, thick) {
+  const s = new THREE.Shape(), w = wid / 2, n = wid * 0.13, f = len * 0.1, r = Math.min(w, len * 0.25) * 0.7;
+  s.moveTo(-n, 0); s.lineTo(n, 0); s.lineTo(n, neck); s.lineTo(w, neck + f); s.lineTo(w, len - r);
+  s.quadraticCurveTo(w, len, w - r, len); s.lineTo(-w + r, len); s.quadraticCurveTo(-w, len, -w, len - r);
+  s.lineTo(-w, neck + f); s.lineTo(-n, neck); s.closePath();
+  const y0 = neck + f + len * 0.08, y1 = len - r - len * 0.05, sw = w * 0.09;
+  if (y1 - y0 > sw * 2) for (const k of [-1, 0, 1]) {
+    const x = k * w * 0.5, p = new THREE.Path();
+    p.moveTo(x - sw, y0); p.lineTo(x + sw, y0); p.lineTo(x + sw, y1); p.lineTo(x - sw, y1); p.closePath();
+    s.holes.push(p);
+  }
+  const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false, curveSegments: 6 });
+  g.translate(0, 0, -thick / 2);
+  return g;
+}
+// 3D 曲線（給 TubeGeometry 用）
+class FnCurve extends THREE.Curve {
+  constructor(fn) { super(); this.fn = fn; }
+  getPoint(t, o = new THREE.Vector3()) { return this.fn(t, o); }
+}
+
+// ======================================================================
 // 環境：地面、網格、山脈、發射場
 // ======================================================================
 const env = new THREE.Group(); scene.add(env);
@@ -874,26 +997,32 @@ const env = new THREE.Group(); scene.add(env);
       cap.position.set(m.position.x, h - h * 0.11 - 2, m.position.z); cap.rotation.y = m.rotation.y; env.add(cap);
     }
   }
-  // 儲槽區
-  const tankMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.6, roughness: 0.35 });
+  // 調味料區（原儲槽區）：前排醬油瓶、後排胡椒罐、旁邊三顆蛋
+  const V2 = (x, y) => new THREE.Vector2(x, y);
+  const soyGeo = new THREE.LatheGeometry([V2(0, 0), V2(3.0, 0), V2(3.2, 0.5), V2(3.2, 14), V2(2.9, 16.5), V2(1.5, 19.5), V2(1.15, 21), V2(1.15, 23), V2(0, 23)], 22);
+  const soyMat = new THREE.MeshStandardMaterial({ color: 0x2a140a, roughness: 0.15, metalness: 0.1 });
+  const capMat = new THREE.MeshStandardMaterial({ color: 0xb3202a, roughness: 0.45 });
+  const pepMat = new THREE.MeshStandardMaterial({ color: 0xf1ede3, roughness: 0.4 });
+  const lidMat = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.85, roughness: 0.3 });
+  const pepGeo = new THREE.CylinderGeometry(3.1, 3.3, 17, 22), lidGeo = new THREE.SphereGeometry(3.15, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2);
   for (let i = 0; i < 6; i++) {
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 26, 20), tankMat);
-    t.position.set(70 + (i % 3) * 9, 13, -40 - Math.floor(i / 3) * 9); t.castShadow = t.receiveShadow = true; env.add(t);
+    const x = 70 + (i % 3) * 9, z = -40 - Math.floor(i / 3) * 9;
+    const parts = i < 3
+      ? [[soyGeo, soyMat, 0], [new THREE.CylinderGeometry(1.4, 1.4, 3, 16), capMat, 24.4]]
+      : [[pepGeo, pepMat, 8.5], [lidGeo, lidMat, 17]];
+    for (const [geo, mat, y] of parts) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; env.add(m); }
   }
+  const eggMat = new THREE.MeshStandardMaterial({ color: 0xf3e3c6, roughness: 0.6 });
   for (let i = 0; i < 3; i++) {
-    const s = new THREE.Mesh(new THREE.SphereGeometry(5, 20, 14), tankMat);
-    s.position.set(110 + i * 12, 5.5, -30); s.castShadow = true; env.add(s);
+    const s = new THREE.Mesh(new THREE.SphereGeometry(5, 20, 14), eggMat);
+    s.scale.set(1, 1.3, 1); s.position.set(110 + i * 12, 6.5, -30); s.castShadow = true; env.add(s);
   }
-  // 發射座 OLM（裝飾）
-  const olm = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: 0x6e737b, metalness: 0.7, roughness: 0.45 });
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2;
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(1.4, 20, 1.4), steel);
-    leg.position.set(Math.cos(a) * 7, 10, Math.sin(a) * 7); leg.castShadow = true; olm.add(leg);
-  }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(7, 1.1, 10, 36), steel); ring.rotation.x = Math.PI / 2; ring.position.y = 20.5; olm.add(ring);
-  olm.position.set(-46, 0, -18); env.add(olm);
+  // 大碗（原發射座 OLM，裝飾）
+  const bowl = new THREE.Mesh(new THREE.LatheGeometry([
+    V2(0, 0.6), V2(3.6, 0.6), V2(3.8, 0), V2(4.6, 0), V2(4.9, 1.0), V2(7.6, 3.2), V2(9.5, 6.6), V2(10.1, 9.4),
+    V2(9.6, 9.5), V2(9.0, 7.0), V2(7.0, 4.2), V2(3.5, 2.4), V2(0, 2.1)], 40),
+    new THREE.MeshStandardMaterial({ map: TEX.porcBowl(), roughness: 0.25, side: THREE.DoubleSide }));
+  bowl.position.set(-46, 0, -18); bowl.castShadow = bowl.receiveShadow = true; env.add(bowl);
   // 遠處建築
   for (let i = 0; i < 9; i++) {
     const h = 6 + rnd() * 22;
@@ -928,9 +1057,12 @@ let armAngle = ARM_OPEN;
 (function buildTower() {
   const H = 86, W = 3.3;
   const steel = new THREE.MeshStandardMaterial({ color: 0x4d535c, metalness: 0.75, roughness: 0.5 });
+  const wood = new THREE.MeshStandardMaterial({ map: TEX.wood(), roughness: 0.7 });
+  const darkWood = new THREE.MeshStandardMaterial({ map: TEX.wood(), color: 0x7a5236, roughness: 0.75 });
   const g = new THREE.Group(); g.position.set(0, 0, TOWER_Z); tower.add(g);
+  const colGeo = new THREE.BoxGeometry(0.9, H, 0.9);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.9, H, 0.9), steel);
+    const col = new THREE.Mesh(colGeo, wood);
     col.position.set(sx * W, H / 2, sz * W); col.castShadow = true; g.add(col);
   }
   const pts = [];
@@ -942,26 +1074,41 @@ let armAngle = ARM_OPEN;
     }
   }
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x8a96a8, transparent: true, opacity: 0.75 })));
-  const top = new THREE.Mesh(new THREE.BoxGeometry(8.5, 2.2, 8.5), steel); top.position.y = H; top.castShadow = true; g.add(top);
+  g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x5a3418, transparent: true, opacity: 0.9 })));
+  // 頂蓋：陶瓷筷架（兩端隆起、中間凹的小山形，白底青花）
+  const rest = new THREE.Shape();
+  rest.moveTo(-4.6, 0); rest.lineTo(4.6, 0);
+  rest.bezierCurveTo(4.8, 2.2, 4.0, 3.2, 3.1, 3.0);
+  rest.bezierCurveTo(2.0, 2.8, 1.4, 1.5, 0, 1.5);
+  rest.bezierCurveTo(-1.4, 1.5, -2.0, 2.8, -3.1, 3.0);
+  rest.bezierCurveTo(-4.0, 3.2, -4.8, 2.2, -4.6, 0);
+  const restGeo = new THREE.ExtrudeGeometry(rest, { depth: 5, bevelEnabled: true, bevelThickness: 0.45, bevelSize: 0.4, bevelSegments: 3, curveSegments: 14 });
+  restGeo.translate(0, 0, -2.5);
+  const top = new THREE.Mesh(restGeo, new THREE.MeshStandardMaterial({ map: TEX.porcTop(), roughness: 0.22, metalness: 0.05 }));
+  top.position.y = H - 1.1; top.castShadow = true; g.add(top);
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 12), steel); rod.position.y = H + 7; g.add(rod);
   // 警示燈
   const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff3344 }));
   beacon.position.y = H + 13; g.add(beacon); tower.userData.beacon = beacon;
-  // 夾臂滑座
-  const car = new THREE.Mesh(new THREE.BoxGeometry(10, 4.5, 2.6), new THREE.MeshStandardMaterial({ color: 0x3a3f46, metalness: 0.7, roughness: 0.5 }));
+  // 夾臂滑座（木製）
+  const car = new THREE.Mesh(new THREE.BoxGeometry(10, 4.5, 2.6), darkWood);
   car.position.set(0, 47.2, W + 1.4); car.castShadow = true; g.add(car);
-  // 大筷子
-  const armMat = new THREE.MeshStandardMaterial({ color: 0x6a717c, metalness: 0.75, roughness: 0.4 });
-  const railMat = new THREE.MeshStandardMaterial({ color: 0xffc23d, metalness: 0.3, roughness: 0.5, emissive: 0x3a2600 });
+  // 大筷子：沿 +z 的錐形圓柱（鉸鏈端半徑 0.55、尖端 0.3），上緣保持水平在 y = 0（世界座標 48）
+  const R0 = 0.55, R1 = 0.3;
+  const chopR = (z) => R0 + (R1 - R0) * z / ARM_LEN;
+  const chopGeo = new THREE.CylinderGeometry(R1, R0, ARM_LEN, 18, 1);
+  chopGeo.rotateX(Math.PI / 2); chopGeo.translate(0, 0, ARM_LEN / 2);
+  const cp = chopGeo.attributes.position;
+  for (let i = 0; i < cp.count; i++) cp.setY(i, cp.getY(i) - chopR(cp.getZ(i)));
+  const lacquer = new THREE.MeshPhysicalMaterial({ color: 0xb3121c, roughness: 0.28, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.15 });
+  const gold = new THREE.MeshStandardMaterial({ color: 0xe0b040, metalness: 0.9, roughness: 0.3, emissive: 0x2a1a00 });
+  const ringZ = 1.1, ringGeo = new THREE.TorusGeometry(chopR(ringZ) + 0.03, 0.09, 8, 24);
   for (const [arm, side] of [[armL, -1], [armR, 1]]) {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.2, ARM_LEN), armMat);
-    beam.position.set(side * 0.45, -1.1, ARM_LEN / 2); beam.castShadow = true; arm.add(beam);
-    const truss = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.2, 3.2, ARM_LEN, 1, 1, 6)), new THREE.LineBasicMaterial({ color: 0x9aa6b8 }));
-    truss.position.set(side * 0.6, -1.4, ARM_LEN / 2); arm.add(truss);
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.25, ARM_LEN * 0.7), railMat);
-    rail.position.set(-side * 0.05, 0.08, ARM_LEN * 0.6); arm.add(rail);
-    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 3.4, 14), armMat);
+    const chop = new THREE.Mesh(chopGeo, lacquer);
+    chop.position.x = side * 0.45; chop.castShadow = true; arm.add(chop);
+    const ring = new THREE.Mesh(ringGeo, gold);
+    ring.position.set(side * 0.45, -chopR(ringZ), ringZ); arm.add(ring);
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 3.4, 14), darkWood);
     hinge.position.y = -1.2; arm.add(hinge);
     scene.add(arm);
   }
@@ -976,112 +1123,182 @@ function placeArms(angle) {
 // 火箭模型
 // ======================================================================
 let rocket = null;
-function gridFinTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d'); g.fillStyle = 'rgba(0,0,0,0)'; g.clearRect(0, 0, 64, 64);
-  g.strokeStyle = '#2b2f35'; g.lineWidth = 5; g.strokeRect(2, 2, 60, 60);
-  g.lineWidth = 2.5;
-  for (let i = 1; i < 6; i++) { g.beginPath(); g.moveTo(0, i * 64 / 6 + i * 3 - 8); g.lineTo(64, i * 64 / 6 - 8 - i * 3 + 20); g.stroke(); g.beginPath(); g.moveTo(i * 64 / 6, 0); g.lineTo(i * 64 / 6, 64); g.stroke(); }
-  const t = new THREE.CanvasTexture(c); return t;
-}
-const GRID_TEX = gridFinTexture();
 
 function buildRocket(L) {
   if (rocket) { scene.remove(rocket.group); }
   const g = new THREE.Group();
   const len = L.L, R = L.R, yb = -L.pinFrac * len, yt = yb + len;
-  let bodyMat, accentMat = new THREE.MeshStandardMaterial({ color: 0x1b1e23, roughness: 0.6, metalness: 0.3 });
   const parts = [];
   const add = (mesh, parent = g) => { mesh.castShadow = true; parent.add(mesh); parts.push(mesh); return mesh; };
+  const V2 = (x, y) => new THREE.Vector2(x, y);
+  const silver = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.85, roughness: 0.32, side: THREE.DoubleSide });
+  const woodMat = new THREE.MeshStandardMaterial({ map: TEX.wood(), color: 0x9a6a3c, roughness: 0.7 });
+  let glassMat = null;
 
   if (L.id === 1) {
-    bodyMat = new THREE.MeshPhysicalMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.42, roughness: 0.1, metalness: 0, clearcoat: 1 });
-    const bodyH = len * 0.82;
-    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, bodyH, 28), bodyMat)).position.y = yb + bodyH / 2;
-    const water = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 0.93, R * 0.93, bodyH * 0.45, 24), new THREE.MeshStandardMaterial({ color: 0x1e7fd8, transparent: true, opacity: 0.75, roughness: 0.2 })));
-    water.position.y = yb + bodyH * 0.24; g.userData.water = water; g.userData.waterH = bodyH * 0.45; g.userData.waterY0 = yb + 0.1;
-    const nose = add(new THREE.Mesh(new THREE.ConeGeometry(R, len * 0.18, 28), new THREE.MeshStandardMaterial({ color: 0xff3b47, roughness: 0.4 })));
-    nose.position.y = yb + bodyH + len * 0.09;
+    // ---- 汽水瓶號：倒置的透明汽水瓶，瓶口朝下（瓶頸 / 瓶口在 gimbal 裡）----
+    glassMat = new THREE.MeshPhysicalMaterial({ color: 0xcdeeff, transparent: true, opacity: 0.38, roughness: 0.08, metalness: 0, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false });
+    const rN = 0.2, shH = 1.6, topH = 1.1;
+    const shoulder = (t) => rN + (R - rN) * (1 - Math.cos(t * Math.PI)) / 2;
+    const prof = [];
+    for (let i = 0; i <= 8; i++) prof.push(V2(shoulder(i / 8), i / 8 * shH));
+    prof.push(V2(R, len - topH));
+    for (let i = 1; i <= 10; i++) { const a = i / 10 * Math.PI / 2; prof.push(V2(Math.max(0.001, R * Math.cos(a)), len - topH + topH * Math.sin(a))); }
+    const bottle = new THREE.LatheGeometry(prof, 40);
+    // 頂端做成汽水瓶底的五瓣花形（petaloid）
+    const bp = bottle.attributes.position;
+    for (let i = 0; i < bp.count; i++) {
+      const x = bp.getX(i), y = bp.getY(i), z = bp.getZ(i);
+      const s = clamp((y - (len - 1.8)) / 0.9, 0, 1), sm = s * s * (3 - 2 * s);
+      if (sm <= 0) continue;
+      const r = Math.hypot(x, z), th = Math.atan2(z, x), v = (1 - Math.cos(5 * th)) / 2;
+      const k = 1 - 0.34 * sm * v;
+      bp.setXYZ(i, x * k, y - 0.4 * sm * v * Math.min(1, r / (R * 0.5)), z * k);
+    }
+    bottle.computeVertexNormals();
+    add(new THREE.Mesh(bottle, glassMat)).position.y = yb;
+    // 水：靠瓶口那端（主體圓柱會隨燃料縮小，瓶肩那一小段固定留著）
+    const waterMat = new THREE.MeshStandardMaterial({ color: 0x1e7fd8, transparent: true, opacity: 0.72, roughness: 0.2 });
+    const wprof = [V2(0, 0.08)];
+    for (let i = 0; i <= 8; i++) wprof.push(V2(shoulder(i / 8) * 0.93, 0.08 + i / 8 * (shH - 0.08)));
+    wprof.push(V2(0, shH));
+    add(new THREE.Mesh(new THREE.LatheGeometry(wprof, 24), waterMat)).position.y = yb;
+    const waterH = len * 0.38;
+    const water = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 0.93, R * 0.93, waterH, 24), waterMat));
+    water.position.y = yb + shH + waterH / 2;
+    g.userData.water = water; g.userData.waterH = waterH; g.userData.waterY0 = yb + shH;
+    // 標籤紙
+    const label = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.015, R * 1.015, 2.2, 36, 1, true), new THREE.MeshStandardMaterial({ map: TEX.label(), roughness: 0.55 })));
+    label.position.y = yb + 6.2;
+    // 3 片瓦楞紙尾翼（內緣貼著瓶肩）
+    const finShape = new THREE.Shape([V2(0.18, 0.05), V2(R + 0.6, 0.05), V2(R + 0.6, 0.7), V2(R, 2.3), V2(R - 0.03, 1.6), V2(0.42, 0.8)]);
+    const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.06, bevelEnabled: false });
+    finGeo.translate(0, 0, -0.03);
+    const cardMat = new THREE.MeshStandardMaterial({ map: TEX.card(), roughness: 0.95, side: THREE.DoubleSide });
     for (let i = 0; i < 3; i++) {
-      const fin = add(new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.8, 1.3), new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.5 })));
-      const a = i / 3 * Math.PI * 2;
-      fin.position.set(Math.sin(a) * (R + 0.6), yb + 1.1, Math.cos(a) * (R + 0.6)); fin.rotation.y = a;
+      const fin = add(new THREE.Mesh(finGeo, cardMat));
+      fin.position.y = yb; fin.rotation.y = i / 3 * Math.PI * 2 + Math.PI / 6;
     }
-    const band = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.04, R * 1.04, 0.4, 28), new THREE.MeshStandardMaterial({ color: 0xffffff })));
-    band.position.y = 0;
+    g.userData.finMat = cardMat;
   } else if (L.id === 2) {
-    bodyMat = new THREE.MeshStandardMaterial({ color: 0xeef1f5, roughness: 0.45, metalness: 0.1 });
-    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, len, 28), bodyMat)).position.y = yb + len / 2;
-    const inter = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.01, R * 1.01, len * 0.12, 28), accentMat));
-    inter.position.y = yt - len * 0.06;
-    const soot = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.005, R * 1.005, len * 0.25, 28), new THREE.MeshStandardMaterial({ color: 0x6c6a66, roughness: 0.9, transparent: true, opacity: 0.55 })));
-    soot.position.y = yb + len * 0.13;
-    for (let i = 0; i < 4; i++) {
-      const a = i / 4 * Math.PI * 2 + Math.PI / 4;
-      const leg = add(new THREE.Mesh(new THREE.BoxGeometry(0.35, len * 0.2, 0.25), accentMat));
-      leg.position.set(Math.sin(a) * (R + 0.15), yb + len * 0.1, Math.cos(a) * (R + 0.15)); leg.rotation.y = a;
-    }
+    // ---- 竹籤號：竹身 + 竹節 + 削尖的竹籤尖頭 ----
+    const tipH = len * 0.08, bodyH = len - tipH, seg = len / 7;
+    const bam = TEX.bamboo(); bam.repeat.set(3, bodyH / seg);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, bodyH, 28), new THREE.MeshStandardMaterial({ map: bam, roughness: 0.45, metalness: 0.05 }))).position.y = yb + bodyH / 2;
+    const nodes = [];
+    for (let k = 0; k * seg < bodyH - 0.5; k++) nodes.push(new THREE.TorusGeometry(R + 0.02, 0.11, 6, 28).rotateX(Math.PI / 2).translate(0, yb + k * seg, 0));
+    add(new THREE.Mesh(mergeGeos(nodes), new THREE.MeshStandardMaterial({ color: 0x8c9f44, roughness: 0.55 })));
+    // 斜切的尖頭：圓錐頂點往一側偏
+    const tip = new THREE.ConeGeometry(R, tipH, 24, 4);
+    const tpp = tip.attributes.position;
+    for (let i = 0; i < tpp.count; i++) tpp.setX(i, tpp.getX(i) + (tpp.getY(i) / tipH + 0.5) * R * 0.55);
+    tip.computeVertexNormals();
+    add(new THREE.Mesh(tip, new THREE.MeshStandardMaterial({ color: 0xe2d29a, roughness: 0.7 }))).position.y = yb + bodyH + tipH / 2;
   } else if (L.id === 3) {
-    bodyMat = new THREE.MeshStandardMaterial({ color: 0xc3c8cf, roughness: 0.32, metalness: 0.85 });
-    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, len, 36), bodyMat)).position.y = yb + len / 2;
-    const ring = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.01, R * 1.01, 2.2, 36, 1, true), new THREE.MeshStandardMaterial({ color: 0x2b2d31, roughness: 0.7, metalness: 0.6 })));
-    ring.position.y = yt - 1.1;
-    for (let k = 0; k < 4; k++) {
-      const weld = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.003, R * 1.003, 0.12, 36), new THREE.MeshStandardMaterial({ color: 0x9aa0a8, metalness: 0.9, roughness: 0.3 })));
-      weld.position.y = yb + len * (0.2 + k * 0.17);
+    // ---- 鐵鍋號：黑色鑄鐵、外翻鍋緣、兩側鍋耳 ----
+    const iron = new THREE.MeshStandardMaterial({ map: TEX.iron(), color: 0x2b2b2f, metalness: 0.5, roughness: 0.75, side: THREE.DoubleSide });
+    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, len - 1.2, 40), iron)).position.y = yb + (len - 1.2) / 2;
+    add(new THREE.Mesh(new THREE.CylinderGeometry(R + 0.42, R, 1.2, 40, 1, true), iron)).position.y = yt - 0.6;
+    const rim = add(new THREE.Mesh(new THREE.TorusGeometry(R + 0.4, 0.15, 8, 48), iron));
+    rim.rotation.x = Math.PI / 2; rim.position.y = yt;
+    // 鍋耳：±z 兩側的半圓環（避開 ±x 的承接銷），最外緣 R + 0.6
+    const er = 0.48, et = 0.1, ey = yt - 9;
+    for (const s of [-1, 1]) {
+      const curve = new FnCurve((t, o) => { const a = t * Math.PI; return o.set(0, Math.cos(a) * er, s * (R - 0.05 + Math.sin(a) * er)); });
+      add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, et, 6), iron)).position.y = ey;
     }
   } else {
-    bodyMat = new THREE.MeshStandardMaterial({ color: 0xc9cdd3, roughness: 0.3, metalness: 0.85 });
-    const bodyH = len * 0.78;
-    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, bodyH, 36), bodyMat)).position.y = yb + bodyH / 2;
+    // ---- 煎餅號：金黃鬆餅身、+x 半圈焦黃面、圓頂 + 奶油 + 楓糖漿 ----
+    const bodyH = len * 0.78, hN = len * 0.22 - 0.35;
+    const cake = new THREE.MeshStandardMaterial({ map: TEX.pancake(), roughness: 0.75 });
+    add(new THREE.Mesh(new THREE.CylinderGeometry(R, R, bodyH, 40), cake)).position.y = yb + bodyH / 2;
     const ptsN = [];
-    for (let i = 0; i <= 16; i++) { const t = i / 16; ptsN.push(new THREE.Vector2(R * Math.sqrt(1 - t * t * 0.98), t * len * 0.22)); }
-    const nose = add(new THREE.Mesh(new THREE.LatheGeometry(ptsN, 36), bodyMat)); nose.position.y = yb + bodyH;
-    // 隔熱瓦（肚皮，+x 側）
-    const tiles = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.015, R * 1.015, bodyH, 36, 1, true, Math.PI * 0.0, Math.PI), new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.85, side: THREE.DoubleSide })));
-    tiles.position.y = yb + bodyH / 2;
-    const flapMat = new THREE.MeshStandardMaterial({ color: 0x23262b, roughness: 0.8, metalness: 0.3 });
+    for (let i = 0; i <= 16; i++) { const t = i / 16; ptsN.push(V2(Math.max(0.001, R * Math.sqrt(1 - t * t)), t * hN)); }
+    add(new THREE.Mesh(new THREE.LatheGeometry(ptsN, 40), cake)).position.y = yb + bodyH;
+    const belly = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.015, R * 1.015, bodyH, 40, 1, true, 0, Math.PI), new THREE.MeshStandardMaterial({ map: TEX.belly(), roughness: 0.85, side: THREE.DoubleSide })));
+    belly.position.y = yb + bodyH / 2;
+    // 奶油
+    const bs = new THREE.Shape(), bw = 0.65, br = 0.18;
+    bs.moveTo(-bw + br, -bw); bs.lineTo(bw - br, -bw); bs.quadraticCurveTo(bw, -bw, bw, -bw + br); bs.lineTo(bw, bw - br); bs.quadraticCurveTo(bw, bw, bw - br, bw);
+    bs.lineTo(-bw + br, bw); bs.quadraticCurveTo(-bw, bw, -bw, bw - br); bs.lineTo(-bw, -bw + br); bs.quadraticCurveTo(-bw, -bw, -bw + br, -bw);
+    const butterGeo = new THREE.ExtrudeGeometry(bs, { depth: 0.45, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.08, bevelSegments: 2 });
+    butterGeo.rotateX(-Math.PI / 2);
+    const butter = add(new THREE.Mesh(butterGeo, new THREE.MeshStandardMaterial({ color: 0xffe58a, roughness: 0.35 })));
+    butter.position.y = yt - 0.6; butter.rotation.y = 0.4;
+    // 楓糖漿：沿機頭表面往下流的幾道（合併成一個 mesh）
+    const y0 = yb + bodyH, drips = [];
+    [[0.5, 0.45], [1.7, 0.62], [2.6, 0.38], [3.8, 0.55], [5.1, 0.7]].forEach(([phi, tEnd]) => {
+      const at = (t) => { const r = R * Math.sqrt(1 - t * t) + 0.06; return new THREE.Vector3(r * Math.cos(phi), y0 + t * hN, -r * Math.sin(phi)); };
+      const curve = new FnCurve((u, o) => o.copy(at(0.93 + (tEnd - 0.93) * u)));
+      drips.push(new THREE.TubeGeometry(curve, 14, 0.13, 6));
+      const e = at(tEnd); drips.push(new THREE.SphereGeometry(0.2, 8, 6).translate(e.x, e.y, e.z));
+    });
+    add(new THREE.Mesh(mergeGeos(drips), new THREE.MeshStandardMaterial({ color: 0x9a4e0f, transparent: true, opacity: 0.85, roughness: 0.12 })));
+    // 襟翼 → 銀色鍋鏟（保留 { piv, sz } 與 piv.rotation.x 的旋轉軸）
     g.userData.flaps = [];
     for (const [fy, fh] of [[yb + 0.5, len * 0.22], [yb + bodyH + len * 0.02, len * 0.13]]) {
       for (const sz of [-1, 1]) {
         const piv = new THREE.Group(); piv.position.set(R * 0.4, fy, sz * R * 0.9); g.add(piv);
-        const f = add(new THREE.Mesh(new THREE.BoxGeometry(0.25, fh, R * 1.1), flapMat), piv);
-        f.position.set(0, fh / 2, sz * R * 0.55);
+        // 鏟形：長度沿 z（向外）、寬度沿 y、厚度沿 x
+        const geo = spatulaGeo(R * 1.1, fh, R * 0.22, 0.2);
+        geo.applyMatrix4(new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, fh / 2, 0, sz, 0, 0, 0, 0, 0, 1));
+        add(new THREE.Mesh(geo, silver), piv);
         g.userData.flaps.push({ piv, sz });
       }
     }
   }
-  // 栅格翼
+  // 4 片可轉動的控制翼（pivot 的 children[0] 會被轉 rotation.y）：紙卡 / 竹葉 / 鍋鏟
   g.userData.fins = [];
   if (L.id !== 4) {
-    const fs = L.id === 1 ? 0.9 : L.id === 2 ? 1.6 : 2.6;
-    const finMat = new THREE.MeshStandardMaterial({ map: GRID_TEX, transparent: true, alphaTest: 0.2, side: THREE.DoubleSide, color: 0x9aa3ae, metalness: 0.6, roughness: 0.5 });
-    const fy = L.id === 1 ? yb + len * 0.66 : yt - (L.id === 3 ? 3.2 : len * 0.08);
+    const fs = L.id === 1 ? 0.55 : L.id === 2 ? 1.6 : 2.6;
+    const fy = L.id === 1 ? yb + len * 0.66 : L.id === 2 ? yt - len * 0.08 - 1.6 : yt - 3.2;
+    let mk;
+    if (L.id === 1) {
+      const geo = new THREE.PlaneGeometry(0.5, fs);
+      mk = () => { const m = new THREE.Mesh(geo, g.userData.finMat); m.position.z = fs * 0.5; return m; };
+    } else if (L.id === 2) {
+      const h = fs / 2, w = fs * 0.2, s = new THREE.Shape();
+      s.moveTo(0, -h); s.bezierCurveTo(w * 1.3, -h * 0.55, w * 1.1, h * 0.35, 0, h); s.bezierCurveTo(-w * 1.1, h * 0.35, -w * 1.3, -h * 0.55, 0, -h);
+      const geo = new THREE.ShapeGeometry(s, 10), leaf = new THREE.MeshStandardMaterial({ color: 0x4f9a35, roughness: 0.6, side: THREE.DoubleSide });
+      mk = () => { const m = new THREE.Mesh(geo, leaf); m.position.z = fs * 0.5; return m; };
+    } else {
+      const hl = fs * 0.3, blade = spatulaGeo(fs - hl, fs * 0.7, fs * 0.12, 0.1).translate(0, hl, 0);
+      const handle = new THREE.CylinderGeometry(0.11, 0.13, hl + 0.2, 10).translate(0, (hl + 0.2) / 2, 0);
+      mk = () => { const grp = new THREE.Group(); add(new THREE.Mesh(blade, silver), grp); add(new THREE.Mesh(handle, woodMat), grp); return grp; };
+    }
     for (let i = 0; i < 4; i++) {
       const a = i / 4 * Math.PI * 2;
       const piv = new THREE.Group(); piv.position.set(Math.sin(a) * R, fy, Math.cos(a) * R); piv.rotation.y = a; g.add(piv);
-      const f = add(new THREE.Mesh(new THREE.PlaneGeometry(fs * 0.7, fs), finMat), piv);
-      f.rotation.x = Math.PI / 2; f.position.z = fs * 0.5;
+      const f = mk(); f.rotation.x = Math.PI / 2; f.isMesh ? add(f, piv) : piv.add(f);
       g.userData.fins.push(piv);
     }
   }
-  // 承接銷 Catch Pins
+  // 承接銷 Catch Pins（位置、尺寸固定）
   const pinMat = new THREE.MeshStandardMaterial({ color: 0xffc23d, metalness: 0.5, roughness: 0.4, emissive: 0x3a2600 });
   for (const sx of [-1, 1]) {
     const pin = add(new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.45, 0.8), pinMat));
     pin.position.set(sx * (R + 0.45), 0.22, -0.6);
   }
-  // 引擎（可偏轉）
+  // 引擎（可偏轉）：第 1 關是瓶頸＋瓶口；第 2 關是竹管切口；第 3 關黃銅噴嘴；第 4 關深色噴嘴
   const gimbal = new THREE.Group(); gimbal.position.y = yb; g.add(gimbal);
-  const nozMat = new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.8, roughness: 0.35, side: THREE.DoubleSide });
   const nh = L.id === 1 ? 0.9 : L.id === 2 ? 1.6 : 2.4;
   const nr = L.id === 1 ? 0.28 : L.id === 2 ? 0.55 : 0.7;
-  const nozPos = L.id === 3 ? [[0, 0], [1.1, 0], [-1.1, 0], [0.55, 0.95], [-0.55, 0.95], [0.55, -0.95], [-0.55, -0.95]]
-    : L.id === 4 ? [[0, 0.75], [0.65, -0.38], [-0.65, -0.38]] : [[0, 0]];
   const nozSc = L.id === 3 ? 0.62 : L.id === 4 ? 0.85 : 1;
-  for (const [nx, nz] of nozPos) {
-    const noz = add(new THREE.Mesh(new THREE.CylinderGeometry(nr * 0.45 * nozSc, nr * nozSc, nh * nozSc, 20, 1, true), nozMat), gimbal);
-    noz.position.set(nx, -nh * nozSc / 2, nz);
+  if (L.id === 1) {
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, nh, 18, 1, true), glassMat), gimbal).position.y = -nh / 2;
+    const lip = add(new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.05, 6, 20), glassMat), gimbal);
+    lip.rotation.x = Math.PI / 2; lip.position.y = -0.3;
+    const mouth = add(new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 6, 20), glassMat), gimbal);
+    mouth.rotation.x = Math.PI / 2; mouth.position.y = -nh;
+  } else {
+    const nozMat = L.id === 2 ? new THREE.MeshStandardMaterial({ color: 0x3b2a17, roughness: 0.8, side: THREE.DoubleSide })
+      : L.id === 3 ? new THREE.MeshStandardMaterial({ color: 0xb5893a, metalness: 0.9, roughness: 0.32, side: THREE.DoubleSide })
+      : new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.8, roughness: 0.35, side: THREE.DoubleSide });
+    const nozPos = L.id === 3 ? [[0, 0], [1.1, 0], [-1.1, 0], [0.55, 0.95], [-0.55, 0.95], [0.55, -0.95], [-0.55, -0.95]]
+      : L.id === 4 ? [[0, 0.75], [0.65, -0.38], [-0.65, -0.38]] : [[0, 0]];
+    const geo = L.id === 2 ? new THREE.CylinderGeometry(nr * 0.92, nr, nh, 20, 1, true)
+      : new THREE.CylinderGeometry(nr * 0.45 * nozSc, nr * nozSc, nh * nozSc, 20, 1, true);
+    for (const [nx, nz] of nozPos) add(new THREE.Mesh(geo, nozMat), gimbal).position.set(nx, -nh * nozSc / 2, nz);
   }
   const glowMat = new THREE.MeshBasicMaterial({ color: 0xffb055, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
   const plume = new THREE.Mesh(new THREE.ConeGeometry(L.id === 3 ? 2.0 : L.id === 4 ? 1.5 : nr * 1.1, 1, 20, 1, true), glowMat);
@@ -1699,12 +1916,31 @@ function fireworkShell(x, y) {
 // ======================================================================
 // 視覺更新
 // ======================================================================
+// 夾取瞬間：「夾！」字樣 + 筷子碰撞火花
+const clackLbl = makeLabel('夾！', '#ffe27a', 7, null);
+clackLbl.material.depthTest = false; clackLbl.renderOrder = 10; clackLbl.visible = false; scene.add(clackLbl);
+const clackBase = clackLbl.scale.clone();
+let clackT = -1;
+function clackFx() {
+  clackT = 0;
+  for (const sx of [-1, 1]) for (let i = 0; i < 26; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 6 + Math.random() * 14;
+    fire.spawn(sx * (lv.R + 0.6), 48, (Math.random() - 0.5) * 1.5, Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp * 0.8 + 2, (Math.random() - 0.5) * sp,
+      0.25 + Math.random() * 0.25, 0.6 + Math.random() * 0.6, 1, 0.92, 0.6, { drag: 2.5, grav: 8 });
+  }
+}
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
 function updateVisuals(dt) {
   const g = rocket.group;
+  if (clackT >= 0) {
+    clackT += dt; const k = clackT / 0.9;
+    if (k >= 1 || !catchAnim) { clackLbl.visible = false; clackT = -1; }
+    else { clackLbl.visible = true; clackLbl.position.set(0, 53 + k * 3, 1); clackLbl.scale.copy(clackBase).multiplyScalar(1 + k * 0.4); clackLbl.material.opacity = 1 - k * k; }
+  }
   // 火箭位姿
   if (catchAnim) {
     catchAnim.t += dt;
+    if (!catchAnim.clack && catchAnim.t >= 0.55) { catchAnim.clack = true; clackFx(); }
     const k = 1 - Math.pow(1 - Math.min(1, catchAnim.t / 0.9), 3);
     const bounce = catchAnim.t > 0.5 && catchAnim.t < 1.4 ? Math.sin((catchAnim.t - 0.5) / 0.9 * Math.PI * 2) * 0.25 * (1 - (catchAnim.t - 0.5) / 0.9) : 0;
     g.position.set(lerp(catchAnim.x0, 0, k), lerp(catchAnim.y0, 48, k) + bounce, 0);
