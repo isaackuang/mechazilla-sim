@@ -1,5 +1,5 @@
 /* 離線快取：第一次連網開啟後，之後沒網路也能玩 */
-const CACHE = 'mechazilla-v2';
+const CACHE = 'mechazilla-v3';
 const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
 const LOCAL = ['./', './index.html', './manifest.webmanifest',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png'];

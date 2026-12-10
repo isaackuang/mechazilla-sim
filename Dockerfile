@@ -11,6 +11,15 @@ server {
     listen 80;
     server_name _;
 
+    # 前面由 Caddy 反向代理（負責 HTTPS）：
+    # 取得真實訪客 IP，並讓轉址用相對路徑，不會跳到 http://容器內部:80
+    set_real_ip_from 127.0.0.1;
+    set_real_ip_from 172.16.0.0/12;
+    set_real_ip_from 10.0.0.0/8;
+    real_ip_header   X-Forwarded-For;
+    real_ip_recursive on;
+    absolute_redirect off;
+
     root  /var/www/html;
     index index.html;
 

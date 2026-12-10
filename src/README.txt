@@ -10,17 +10,15 @@ iPad 用 Safari 打開後選「加入主畫面」，就會變成全螢幕的 App
 - sw.js                   離線快取（第一次連網開啟後，之後沒網路也能玩）
 - icons/                  主畫面圖示
 
-上線方式（擇一）
-A. Netlify Drop（最快，免裝任何東西）
-   1. 在電腦打開 https://app.netlify.com/drop
-   2. 把整個「mechazilla-ipad-app」資料夾拖進去
-   3. 拿到 xxx.netlify.app 網址
-   4. 註冊免費帳號並 claim 這個網站，否則約一小時後會被刪除
-
-B. GitHub Pages（長期免費）
-   1. 建立新的 repository，把資料夾裡的檔案全部上傳到根目錄
-   2. Settings → Pages → Source 選 main 分支、/(root)
-   3. 等一兩分鐘，網址是 https://帳號.github.io/repository名稱/
+上線方式：自己的伺服器（Docker，前面用 Caddy 反向代理）
+   架構：網路 → Caddy（HTTPS、自動憑證）→ Docker 容器（OpenResty 靜態站，預設 port 8090）
+   1. 在專案根目錄執行：docker compose up -d --build
+   2. Caddy 設定反向代理到容器的 port，例如：
+        game.example.com {
+            encode zstd gzip
+            reverse_proxy 127.0.0.1:8090
+        }
+   3. 更新版本：git pull 後再跑一次 docker compose up -d --build。
 
 加到 iPad 主畫面
    1. 用 Safari 打開上面的網址（一定要 Safari）
@@ -35,12 +33,21 @@ B. GitHub Pages（長期免費）
 
 廣告接口（目前關閉）
 - 設定在 index.html 最上方的 window.MZ_ADS_CONFIG，預設 provider: 'none'，不會顯示任何廣告。
-- 想先看廣告會插在哪：網址後面加 ?ads=mock，會出現假的廣告畫面（不連任何廣告商）。
+- 測試廣告（不連任何廣告商）：網址後面加 ?ads=mock
+  · 左下角會出現「📺 廣告測試」面板：可直接按「插頁廣告」「獎勵廣告」立刻看到假廣告，
+    也會顯示「再重飛幾次後出現插頁廣告」。
+  · 會記在瀏覽器裡（從主畫面開 App 也有效），要關掉按面板的「關閉」或網址加 ?ads=off。
+- 廣告出現時機：
+  1. 插頁廣告：每重飛 3 次（interstitialEvery），在下一次起飛前播一則。
+     起飛的入口都算：開始模擬／Space、再飛一次、重試、下一關、套用並重飛、失控震盪測試。
+     不會打斷正在進行的飛行。
+  2. 獎勵廣告：取得建議數值時（rewardForSuggest: true）——
+     「載入建議調參」（側邊欄與失敗畫面）、「顯示完整建議（含數值）」。
+     「給我一點提示」永遠免費。沒有廣告可播時直接給，不懲罰玩家；
+     剛看完獎勵廣告會重新計算插頁次數，不會連播兩則。
 - 正式開啟：provider 改成 'adsense-h5'，填入 adsenseClient（ca-pub-…），先用 test: true 測試，
-  確認無誤再改成 false。開啟後如有歐洲／英國玩家，需在 AdSense 後台開啟同意視窗。
-- 插入位置：
-  1. 插頁廣告：只在兩次飛行之間（按「再飛一次／下一關／套用並重飛」時），
-     每完成 interstitialEvery 次飛行最多一次，不會打斷正在進行的模擬。
-  2. 獎勵廣告：rewardForFullAdvice: true 時，「顯示完整建議」改成看廣告解鎖；
-     「給我一點提示」永遠免費。沒有廣告可播時直接解鎖，不懲罰玩家。
+  確認無誤再改成 false。
+  · AdSense 會要求網站根目錄有 ads.txt：把 Google 給的內容存成 src/ads.txt 再重新 build 即可。
+  · Google 自己也有頻率限制（已設成最短的 30 秒），所以「第 3 次重飛」偶爾會被 Google 略過不播，這是正常的。
+  · 如有歐洲／英國玩家，需在 AdSense 後台開啟同意視窗。
 - Steam 版請永遠保持 'none'（Steam 禁止遊戲內廣告）。
